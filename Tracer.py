@@ -1,6 +1,7 @@
 import traceback
 import re
 import sys
+from collections import deque
 
 class ClassAttrs(type):
     pass
@@ -143,6 +144,7 @@ class TracerMeta(type,metaclass=TracerMetaMeta):
                 mcs.depth += 1
                 try:
                     ret = func(*args,**kwargs)
+                    mcs.last_success_depth = mcs.depth
                 except:
                     raise
                 finally:
@@ -181,10 +183,9 @@ class TracerMeta(type,metaclass=TracerMetaMeta):
             mcs.log(logstr)
             try:
                 result = tracer_run(func,*args, **kwargs)
-                mcs.last_success_depth = mcs.depth
                 mcs.depth += 1
                 try:
-                    mcs.log("| "*mcs.depth + "RETURN: {}".format(result))
+                    mcs.log("| "*mcs.depth + "RETURN: {}".format(to_str(result)))
                 except AttributeError:
                     err = None
                     try:
@@ -232,7 +233,7 @@ def tracer_ignore(func,*args,**kwargs):
     func.__tracer_ignore__ = True
     return func
 
-def configure_tracer(enable=False,history_length=100,quiet=True,searchstr=None,suppress_tracer_errors=True):
+def configure_tracer(enable=True,history_length=100,quiet=True,searchstr=None,suppress_tracer_errors=True):
     global Tracer
     
     ClassAttrs.history = None
@@ -250,7 +251,7 @@ def configure_tracer(enable=False,history_length=100,quiet=True,searchstr=None,s
     TracerMeta.suppress_tracer_errors = suppress_tracer_errors
     TracerMeta.searchstr = searchstr
     if enable:
-        class Tracer(metaclass=PolicyTracerMeta):
+        class Tracer(metaclass=TracerMeta):
             pass
     else:
         class Tracer(object):
