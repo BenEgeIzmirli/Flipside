@@ -1,19 +1,8 @@
 import random
-import sys
-import traceback
-import re
-from string import ascii_letters
 import numpy as np
 from scipy.stats import beta
-from functools import partial
-import logging
-from types import MappingProxyType
 from collections import deque
-from inspect import getsource
-logging.basicConfig(format='')
-import matplotlib.pyplot as plt
 import __main__
-#get_ipython().run_line_magic('matplotlib', 'inline')
 
 def num_to_bitstr(num,bits=None,endian="big"):
     if bits == None:
@@ -57,313 +46,7 @@ def determine_bytecount(value):
 class DependencyError(Exception):
     pass
 
-class PolicyMeta(type):
-    policymap = {}
-    
-    def __new__(mcs, name, bases, attrs):
-        mcs.enumerate_policy_definitions(name,bases,attrs)
-        return super().__new__(mcs, name, bases, attrs)
-    
-    @classmethod
-    def enumerate_policy_definitions(mcs,name,bases,attrs):
-        for k in attrs.keys():
-            if k[:7] == "Policy_":
-                if name not in mcs.policymap:
-                    mcs.policymap[name] = {}
-                if k[7:] not in mcs.policymap[name]:
-                    mcs.policymap[name][k[7:]] = []
-                mcs.policymap[name][k[7:]].append(attrs[k])
-
-class ClassAttrs(type):
-    pass
-#     logger = None
-#     history = None
-#     searchstr = None
-#     search_found_depth = None
-#     suppress_tracer_errors = None
-#     depth = 0
-#     last_success_depth = 0
-#     last_depth = -1
-
-class TracerMetaMeta(type):
-    clsattrs = ClassAttrs
-    def __getattr__(mcs,name):
-        try:
-            return type.__getattribute__(mcs,name)
-        except AttributeError:
-            try:
-                return getattr(type.__getattribute__(mcs,"clsattrs"),name)
-            except AttributeError:
-                raise
-    
-    def __setattr__(mcs,name,value):
-        if name in dir(mcs.clsattrs):
-            type.__setattr__(mcs.clsattrs,name,value)
-        else:
-            type.__setattr__(mcs,name,value)
-
-class TracerMeta(type,metaclass=TracerMetaMeta):
-    def __new__(mcs, name, bases, attrs):
-        if "__init__" not in attrs:
-            attrs["__init__"] = object.__init__ if not len(bases) else bases[0].__init__
-        attrs["__init__"] = mcs.mark_init(attrs["__init__"])
-        return super().__new__(mcs,name,bases,attrs)
-    
-    def __init__(mcs, name, bases, namespace):
-        super().__init__(name, bases, namespace)
-        ignore = set()
-        if "tracer_ignore" in namespace.items():
-            for ignorefunc_name in namespace["tracer_ignore"]:
-                ignore.add(ignorefunc_name)
-        for base in bases:
-            if "tracer_ignore" in base.__dict__.keys():
-                for ignorefunc_name in base.__dict__["tracer_ignore"]:
-                    ignore.add(ignorefunc_name)
-        for name,value in namespace.items():
-            if name in ignore:
-                continue
-#             if isinstance(value, staticmethod):
-#                 setattr(mcs,name,staticmethod(mcs.call_trace(value)))
-#             elif isinstance(value, classmethod):
-#                 setattr(mcs,name,classmethod(mcs.call_trace(value)))
-#             elif callable(value):
-#                 setattr(mcs,name,mcs.call_trace(value))
-            if callable(value) or isinstance(value, staticmethod) or isinstance(value, classmethod):
-#                 if name == "__init__":
-#                     setattr(mcs,name,mcs.call_trace(mcs.mark_init(value)))
-#                 else:
-#                     setattr(mcs,name,mcs.call_trace(value))
-                setattr(mcs,name,mcs.call_trace(value))
-    
-    @staticmethod
-    def mark_init(initfunc):
-        if hasattr(initfunc,"__func__"):
-            initfunc = initfunc.__func__
-        def __init__(self,*args,**kwargs):
-            if isinstance(initfunc,type):
-                args = list(args)[1:]
-            initfunc(self,*args,**kwargs)
-            object.__setattr__(self,"__initialized__",True)
-        return __init__
-    
-    @classmethod
-    def log(mcs,s,cut=None):
-        if s == " [...] ":
-            print(s)
-            return
-        depth = mcs.count_line_depth(s)
-        if cut != None:
-            s = "| ... " + s[(cut-1)*2:]
-#         if mcs.last_depth not in [depth-1,depth+1]:
-#             print(mcs.history)
-#             print(s)
-#             raise Exception("asdlfkj")
-        mcs.last_depth = depth
-        if mcs.history == None:
-            if mcs.searchstr != None:
-                if mcs.search_found_depth == None:
-                    if re.search(mcs.searchstr,s):#mcs.searchstr in s:
-                        mcs.search_found_depth = depth
-                        print(" [...] ")
-                        print(s)
-                        return
-                    else:
-                        return
-                if depth <= mcs.search_found_depth:
-                    mcs.search_found_depth = None
-                    return mcs.log(s)
-            print(s)
-            return
-        mcs.history.append(s)
-    
-    @staticmethod
-    def count_line_depth(line):
-        depth = 0
-        for i in range(0,len(line),2):
-            if line[i] == "|":
-                depth += 1
-            else:
-                break
-        return depth
-    
-    @classmethod
-    def flush(mcs):
-        if mcs.history == None:
-            return
-        maxlen = mcs.history.maxlen
-        history = [s for s in mcs.history]
-        mcs.history = None
-        depths = []
-        for s in history[:-mcs.last_success_depth]:
-            depths.append(mcs.count_line_depth(s))
-        if len(history) == maxlen and not mcs.searchstr:
-            mcs.log(" [...] ")
-        if depths:
-            if min(depths) > 6:
-                for s in history[:-(min(depths)-1)]:
-                    mcs.log(s,cut=min(depths))
-                    #mcs.log("| ... " + s[(min(depths)-1)*2:])
-                mcs.log(" [...] ")
-            else:
-                for s in history:
-                    mcs.log(s)
-        else:
-            mcs.log("No callback history to show.")
-        mcs.history = deque(maxlen=maxlen)
-    
-    @classmethod
-    def call_trace(mcs, f):
-        if hasattr(f,"__tracer_ignore__"):
-            return f
-        
-        def tracer_wrapper(self,*args, **kwargs):
-            def getself(name):
-                return object.__getattribute__(self,name)
-            def setself(name,value):
-                return object.__setattr__(self,name,value)
-            cls = getself("__class__")
-            def set_ignore_flag(newval):
-                if not isinstance(cls,type):
-                    setself("__ignore_tracer_wrappers__",newval)
-            def get_ignore_flag():
-                if not isinstance(cls,type):
-                    if "__ignore_tracer_wrappers__" not in getself("__dir__")():
-                        setself("__ignore_tracer_wrappers__",False)
-                    return getself("__ignore_tracer_wrappers__")
-                return None
-            def tracer_run(func,*args,**kwargs):
-                set_ignore_flag(False)
-                if isinstance(func, type):
-                    args = list(args)[1:]
-                mcs.depth += 1
-                try:
-                    ret = func(*args,**kwargs)
-                except:
-                    raise
-                finally:
-                    mcs.depth -= 1
-                return ret
-            
-            if isinstance(f, staticmethod):
-                func = f.__func__
-            elif isinstance(f, classmethod):
-                args = [cls]+list(args)
-                func = f.__func__
-            else:
-                args = [self]+list(args)
-                func = f
-            #print(func.__name__)
-            if get_ignore_flag(): # or mcs.logger == None: # or not hasattr(self,"__initialized__"):
-                #print("ignoring {}".format(func.__name__))
-                return tracer_run(func,*args,**kwargs)
-            set_ignore_flag(True)
-            
-            def to_str(obj):
-                if not hasattr(obj,"__dict__"):
-                    quote = "\"" if type(obj) == str else ""
-                    return "{}{}{}".format(quote,str(obj),quote)
-                return "<"+obj.__class__.__name__+">"
-            
-            logstr = "| "*mcs.depth
-            logstr += cls.__name__+"."+func.__name__
-            argstr = []
-            for arg in args[1:]:
-                argstr.append(to_str(arg))
-            argstr = ",".join(argstr)
-            kwargstr = []
-            for k,v in kwargs.items():
-                kwargstr.append("{}={}".format(k,to_str(v)))
-            kwargstr = ",".join(kwargstr)
-            logstr += "({})".format(",".join(filter(None,[argstr,kwargstr])))
-            mcs.log(logstr)
-            try:
-                result = tracer_run(func,*args, **kwargs)
-                mcs.last_success_depth = mcs.depth
-                mcs.depth += 1
-                try:
-                    mcs.log("| "*mcs.depth + "RETURN: {}".format(result))
-                except AttributeError:
-                    err = None
-                    try:
-                        initialized = getself("__initialized__")
-                    except AttributeError as ex:
-                        err = ex
-                    if not err:
-                        raise
-                    else:
-                        mcs.log("| "*mcs.depth + "AttributeError [__repr__ uses attributes set in __init__, which hasn't been run yet]")
-                finally:
-                    mcs.depth -= 1
-            except Exception as e:
-                ex,exstr,tb = sys.exc_info()
-                errstr = ex.__name__
-                if len(str(ex)):
-                    errstr += ": \"{}\"".format(exstr)
-                mcs.log("| "*(mcs.depth+1) + errstr)
-                if mcs.depth == 1:
-                    mcs.flush()
-                if mcs.depth > 1:
-                    raise
-                else:
-                    if mcs.suppress_tracer_errors:
-                        prev = None
-                        tb_orig = None
-                        for frame in traceback.walk_tb(tb):
-                            if frame[0].f_code.co_name not in ["tracer_wrapper","tracer_run"]:
-                                if prev == None:
-                                    prev = tb
-                                    tb_orig = tb
-                                else:
-                                    prev.tb_next = tb
-                                    prev = tb
-                            tb = tb.tb_next
-                        raise e.with_traceback(tb_orig)#ex(exstr).with_traceback(None)
-                    else:
-                        raise
-            return result
-        ret = tracer_wrapper
-        ret.__tracer_func__ = f
-        return ret
-
-def tracer_ignore(func,*args,**kwargs):
-    func.__tracer_ignore__ = True
-    return func
-
-class PolicyTracerMeta(TracerMeta,PolicyMeta):
-    pass
-
-def configure_tracer(enable=False,history_length=100,quiet=True,searchstr=None,suppress_tracer_errors=True):
-    global PolicyTracer
-    
-    ClassAttrs.logger = None
-    ClassAttrs.history = None
-    ClassAttrs.searchstr = None
-    ClassAttrs.search_found_depth = None
-    ClassAttrs.suppress_tracer_errors = None
-    ClassAttrs.depth = 0
-    ClassAttrs.last_success_depth = 0
-    ClassAttrs.last_depth = -1
-    
-    if TracerMeta.logger == None:
-        TracerMeta.logger = logging.getLogger("tracer")
-    if not quiet:
-        TracerMeta.logger.setLevel(5)
-    if history_length != None:
-        TracerMeta.history = deque(maxlen=history_length)
-    else:
-        TracerMeta.history = None
-    TracerMeta.suppress_tracer_errors = suppress_tracer_errors
-    TracerMeta.searchstr = searchstr
-    if enable:
-        class PolicyTracer(metaclass=PolicyTracerMeta):
-            pass
-    else:
-        class PolicyTracer(object):
-            pass
-configure_tracer()
-
-
-class Data(PolicyTracer):
+class Data:
     def __init__(self):
         self.reset()
     
@@ -598,7 +281,7 @@ class Data(PolicyTracer):
         print(d)
         print(d[0:8]+" "+d[8:16]+" "+d[16:24]+" "+d[24:32])
 
-class DataClass(PolicyTracer):
+class DataClass:
     def __init__(self):
         self.dependencies = set()
         self.attributes = {}
@@ -899,20 +582,6 @@ class Value(DataClass):
     class PDF_signed_max(Constants):
         def rand(self):
             return 2**(self.value.bitnum-1)-1
-#         def weight(self):
-#             ret = 2**(self.value.bitnum-1)-1
-#             if ret >= self.value.lower and ret <= self.value.upper:
-#                 return self.ruly()
-#             return self.unruly()
-
-    def test(self):
-        vals = []
-        for i in range(10000):
-            vals.append(self.value())
-        ax = plt.figure()
-        plt.hist(vals,[i for i in range(257)])
-        #plt.yscale("log", nonposy='clip')
-        plt.show()
 
 class Enum(DataClass):
     #@tracer_ignore
@@ -920,7 +589,7 @@ class Enum(DataClass):
         one_region = False
         one_nonregion = False
         for item in regionlist:
-            if type(item) == PolicyTracerMeta:
+            if isinstance(item,Region):
                 one_region = True
             else:
                 one_nonregion = True
@@ -1147,7 +816,7 @@ class Xref(DataClass):
             return s
         return s+" [{}]".format(repr(self.v))
 
-class RegionMeta(type(PolicyTracer)):
+class RegionMeta(type):
     bound_args = []
     bound_kwargs = {}
     def __new__(mcs,name,bases,attrs):
@@ -1171,7 +840,7 @@ def Subclass(cls,*args,**kwargs):
     RegionMeta.bound_kwargs = {}
     return RegionWithBoundFlipArgs
 
-class Region(PolicyTracer,metaclass=RegionMeta):
+class Region(metaclass=RegionMeta):
     #tracer_ignore = ["flip"]
     
     def __init__(self,*args,**kwargs):
@@ -1492,35 +1161,6 @@ class Region(PolicyTracer,metaclass=RegionMeta):
         if self.bound_kwargs:
             return flipfunc(self,**self.bound_kwargs)
         return flipfunc(self)
-#         if self.flipfunc_source == None:
-#             source = list(filter(None,[line.rstrip() for line in getsource(flipfunc).split("\n")]))
-#             while True:
-#                 breakflag = False
-#                 for i in range(len(source)):
-#                     if source[i][0] not in [" ","\t"] and source[i][0] != "#":
-#                         breakflag = True
-#                         break
-#                 if breakflag:
-#                     break
-#                 for i in range(len(source)):
-#                     if source[i][0] == "#":
-#                         continue
-#                     if source[i][0] == " ":
-#                         source[i] = source[i][4:]
-#                     elif source[i][0] == "\t":
-#                         source[i] = source[i][1:]
-#             self.flipfunc_source = "\n".join(source)
-#         print(self.flipfunc_source)
-#         exec(self.flipfunc_source,__main__.__dict__)
-#         __main__.__dict__["flip"](self)
-    
-#     def run_flipfunc(self,flipfunc,*args,**kwargs):
-#         for arg in args:
-#             assert type(arg) == str
-#         flip = getsource(flipfunc).split("\n")
-#         for l in flip:
-#             if re.match(r'^\s*def\s+[a-zA-Z_][a-zA-Z_0-9]*\s*\((.*)\)\s*:\s*$',l):
-#                 re.sub(r'\([^\)]*\)',"(self,{})".format(",".join(args,["{}={}".format(k,v) for k,v in kwargs.items()])))
     
     def construct(self,flipfunc=None):
         if self.constructed:
@@ -1602,7 +1242,7 @@ class Xref(DataClass):
             return s
         return s+" [{}]".format(repr(self.v))
 
-class Group(PolicyTracer):
+class Group:
     def __init__(self,regions):
         self.regions = regions
     def solidify(self):
@@ -1617,7 +1257,7 @@ class Group(PolicyTracer):
         return len(self.regions)
     
 
-class Flipside(PolicyTracer):
+class Flipside:
     def __init__(self,template):
         self.template = template()
         self.template.construct()
