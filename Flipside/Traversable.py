@@ -1,0 +1,230 @@
+from collections import defaultdict
+from PyTrace.Tracer import *
+configure_tracer(None,quiet=False)
+
+class Tracer(type):
+    pass
+
+class Token:
+    def __init__(self,tokenstr=None):
+        # root node token
+        if tokenstr == None:
+            tag = None
+            index = None
+        elif ":" in tokenstr:
+            spl = tokenstr.split(":")
+            if len(spl) > 2:
+                raise Exception("Failed to parse token {}".format(tokenstr))
+
+            tag = spl[0]
+            if not tag:
+                raise Exception("Tag cannot be None in {}".format(tokenstr))
+            # If an indeterminate index is specified (the token ends
+            # with a colon), then index will be None.
+            index = None if not spl[1] else int(spl[1])
+        else:
+            tag = tokenstr
+            # by default, a tag with no colon evaluates to index=0
+            index = 0
+        self.tag = tag
+        self.index = index
+
+    def is_indeterminate(self):
+        if not self.tag:
+            return False # is root token
+        return self.index == None
+
+    def __repr__(self):
+        if self.tag: # nonroot node
+            if self.index: # determinate, nonzero index
+                return "{}:{}".format(self.tag,self.index)
+            if self.index == None: # indeterminate index
+                return "{}:".format(self.tag)
+            return self.tag # determinate, zero index
+        return "" # root node
+
+    def __eq__(self,other):
+        return self.index == other.index and self.tag == other.tag
+
+class TraversableList(defaultdict,metaclass=Tracer):
+    def __init__(self,parent):
+        def TraversableFactory():
+            return parent.__class__(parent)
+        defaultdict.__init__(self, TraversableFactory)
+
+    def __getitem__(self, tag):
+        if tag == None: # Indeterminate indexing, adding a sequential element
+            if len(self):
+                tag = max(self.keys())+1
+            else:
+                tag = 0
+        elif type(tag) != int:
+            raise Exception("TraversableList indices must be integers, got {}".format(type(tag)))
+        elif tag < 0:
+            tag = list(sorted(self.keys()))[tag]
+        return super().__getitem__(tag)
+
+
+class Traversable(defaultdict,metaclass=Tracer):
+    def __init__(self,parent=None):
+        self.order = []
+        self.parent = parent
+        self.token = Token() if parent == None else None
+        self.phantom = True
+        self.expired = False
+        self.data = None
+
+        def TraversableListFactory():
+            return TraversableList(self)
+        defaultdict.__init__(self, TraversableListFactory)
+
+    def root(self):
+        ret = self
+        while ret.parent:
+            ret = ret.parent
+        return ret
+
+    # checks if we are our parent's child.
+    def integrated(self):
+        # self.token is set to a non-empty value when the node is assigned a
+        # place in the tree. So, checking that should be sufficient. Only the
+        # root node is an integrated node but doesn't have a non-empty token.
+        tokenstr = repr(self.token)
+        if self.parent and not tokenstr:
+            return False
+        # if not self.parent:
+        #     return False
+        # if not self.parent[tokenstr] == self:
+        #     return False
+        return True
+
+    @tracer_ignore
+    def name(self):
+        return repr(self.token)
+
+    @tracer_ignore
+    def full_name(self):
+        if not self.parent:
+            return ""
+        return self.parent.full_name() + "/" + self.name()
+        # heritage = [self]
+        # while heritage[-1].parent:
+        #     heritage.append(heritage[-1].parent)
+        # return "/" + "/".join(node.name() for node in reversed(heritage))
+
+    def is_leaf(self):
+        return len(self.keys()) == 0 #self.data != None
+
+    def __getitem__(self, identifier):
+        node = self.root() if identifier[0] == "/" else self
+        sections = identifier.split("/")
+        for i in range(len(sections)):
+            tokenstr = sections[i]
+            if not tokenstr or tokenstr == ".":
+                continue
+            if tokenstr == "..":
+                if not node.parent:
+                    raise Exception("Cannot traverse up from root node in identifier {}".format(identifier))
+                node = node.parent
+                continue
+            if node.data:
+                raise Exception("Trying to define children of a leaf node: {}".format(identifier))
+            newtoken = Token(tokenstr)
+            nodelist = super(defaultdict,node).__getitem__(newtoken.tag)
+            node = nodelist[newtoken.index]
+            if newtoken.is_indeterminate():
+                newtoken.index = max(nodelist.keys())
+            node.token = newtoken
+        return node
+
+    # If a node was replaced, will return the old node, otherwise, will return
+    # the newly created node. That is, it will return the value that __getitem__
+    # returned, before the __setitem__ operation is performed.
+    def __setitem__(self, key, value):
+        if isinstance(value,TraversableList):
+            return super(defaultdict,self).__setitem__(key, value)
+        node = Traversable.__getitem__(self,key)
+        ret = node
+        if not node.parent:
+            raise Exception("No assignment allowed to the root node.")
+        if isinstance(value,Traversable):
+            token = node.token
+            newnode = node.parent
+            node.expired = True
+            node = newnode
+            if not node:
+                raise Exception("No assignment allowed to the root node.")
+            if token.tag in self.keys():
+                nodelist = super(defaultdict,node).__getitem__(token.tag)
+                del nodelist
+            nodelist = super(defaultdict,node).__getitem__(token.tag)
+            nodelist[token.index] = value
+            value.parent = node
+            node = value
+            node.token = token
+        else:
+            node.data = value
+            node.phantom = False
+        while node.parent:
+            if not node.phantom:
+                node.parent.phantom = False
+            if node.token not in node.parent.order:
+                node.parent.order.append(node.token)
+            node = node.parent
+        return ret
+
+    def __iter__(self):
+        return self.children()
+
+    def children(self,ordered=False):
+        ret = []
+        if ordered:
+            for token in self.order:
+                ret.append(super(defaultdict,self).__getitem__(token.tag)[token.index])
+        else:
+            for travlist in self.values():
+                for trav in travlist.values():
+                    ret.append(trav)
+        return ret
+
+    def traverse(self, ordered=False):
+        ret = []
+        for trav in self.children(ordered):
+            if trav.is_leaf():
+                ret.append(trav)
+            ret.extend(trav.traverse(ordered))
+        return ret
+
+    def __setattr__(self,*args,**kwargs):
+        return super().__setattr__(*args,**kwargs)
+
+    @tracer_ignore
+    def __hash__(self):
+        return hash(self.full_name())
+
+    def __tracer_identifier__(self):
+        return self.full_name()#+" "+str(id(self))
+
+    def display(self, show_phantom=False, _prefix=""):
+        ordered_children = self.children(True)
+        if show_phantom:
+            all_children = set(child for child in self.children(False))
+            phantom_children = all_children - set(ordered_children)
+        s = _prefix + repr(self) + "\n"
+        for child in ordered_children:
+            s += child.display(show_phantom = show_phantom, _prefix = _prefix + "| ")
+        if show_phantom:
+            for child in phantom_children:
+                s += child.display(show_phantom = show_phantom, _prefix = _prefix + "| ")
+        return s
+
+    def __repr__(self):
+        s = self.name()
+        if not s:
+            s = "root"
+        if self.is_leaf():
+            s += " {{{}}}".format(repr(self.data))
+        if self.phantom:
+            s += " (Phantom)"
+        return s
+

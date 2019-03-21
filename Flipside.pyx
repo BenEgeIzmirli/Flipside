@@ -1,8 +1,5 @@
-import random
 from numpy import zeros
 from scipy.stats import beta
-from collections import deque
-import __main__
 from util import *
 
 class Data:

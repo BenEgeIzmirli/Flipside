@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project version="4">
+  <component name="ProjectModuleManager">
+    <modules>
+      <module fileurl="file://$PROJECT_DIR$/.idea/Flipside.iml" filepath="$PROJECT_DIR$/.idea/Flipside.iml" />
+      <module fileurl="file://$USER_HOME$/Anaconda3/Lib/site-packages/PyTrace/.idea/PyTrace.iml" filepath="$USER_HOME$/Anaconda3/Lib/site-packages/PyTrace/.idea/PyTrace.iml" />
+    </modules>
+  </component>
+</project>
