@@ -1,4 +1,6 @@
 from bitarray import bitarray
+# from Flipside.DataClasses import DataClass
+# import Flipside
 
 # TODO: add encoding option to String class, and store string data as bytes
 
@@ -18,19 +20,15 @@ class Data(bitarray):
             self.frombytes(num)
         elif isinstance(num, Data):
             self += num
-        elif isinstance(num, DataClass):
-            if num.dtype == int:
-                self.extend(format(num.v, "0{}b".format(num.bitnum)))
-            elif num.dtype == str:
-                raise Exception("Can't add string without encoding to Data class, please cast to bytes first")
-                # for c in num.v:
-                #     self.data.append(format(ord(c), "08b"))
-                # return
-            elif num.dtype == None:
+        #elif isinstance(num, Flipside.DataClass): # can't import DataClass because of cyclical dependencies :/
+        elif "DataClass" in [cls.__name__ for cls in type(num).__bases__]:
+            val = num.value
+            if type(val) == int:
+                self.extend(format(val, "0{}b".format(num.bitnum)))
+            elif type(val) == bytes:
+                self.frombytes(val)
+            elif type(val) == None:
                 pass
-            # elif num.dtype == Data:
-            #     self.data += num.data
-            #     return
             else:
                 raise NotImplementedError(
                     "No support for adding data from DataClass object of dtype {}".format(num.dtype))
@@ -40,7 +38,7 @@ class Data(bitarray):
             raise NotImplementedError("No support for adding data from object of type {}".format(type(num)))
 
     def get_byte(self, ind):
-        return self[ind * 8:ind * 8 + 8]
+        return self[ind * 8:ind * 8 + 8].to01()
 
     def __repr__(self):
         ret = "Data"

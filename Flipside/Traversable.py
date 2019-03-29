@@ -1,9 +1,4 @@
 from collections import defaultdict
-from PyTrace.Tracer import *
-configure_tracer(None,quiet=False)
-
-class Tracer(type):
-    pass
 
 class Token:
     def __init__(self,tokenstr=None):
@@ -46,7 +41,7 @@ class Token:
     def __eq__(self,other):
         return self.index == other.index and self.tag == other.tag
 
-class TraversableList(defaultdict,metaclass=Tracer):
+class TraversableList(defaultdict):
     def __init__(self,parent):
         def TraversableFactory():
             return parent.__class__(parent)
@@ -65,7 +60,7 @@ class TraversableList(defaultdict,metaclass=Tracer):
         return super().__getitem__(tag)
 
 
-class Traversable(defaultdict,metaclass=Tracer):
+class Traversable(defaultdict):
     def __init__(self,parent=None):
         self.order = []
         self.parent = parent
@@ -98,11 +93,9 @@ class Traversable(defaultdict,metaclass=Tracer):
         #     return False
         return True
 
-    @tracer_ignore
     def name(self):
         return repr(self.token)
 
-    @tracer_ignore
     def full_name(self):
         if not self.parent:
             return ""
@@ -128,10 +121,13 @@ class Traversable(defaultdict,metaclass=Tracer):
                 node = node.parent
                 continue
             if node.data:
-                raise Exception("Trying to define children of a leaf node: {}".format(identifier))
+                raise Exception("Trying to define or access children of a leaf node: {}".format(identifier))
             newtoken = Token(tokenstr)
             nodelist = super(defaultdict,node).__getitem__(newtoken.tag)
-            node = nodelist[newtoken.index]
+            newnode = nodelist[newtoken.index]
+            if not newnode.parent:
+                newnode.parent = node
+            node = newnode
             if newtoken.is_indeterminate():
                 newtoken.index = max(nodelist.keys())
             node.token = newtoken
@@ -198,7 +194,6 @@ class Traversable(defaultdict,metaclass=Tracer):
     def __setattr__(self,*args,**kwargs):
         return super().__setattr__(*args,**kwargs)
 
-    @tracer_ignore
     def __hash__(self):
         return hash(self.full_name())
 

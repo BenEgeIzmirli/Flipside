@@ -1,5 +1,6 @@
 from unittest import TestCase
-from Flipside import Data
+from Flipside.Data import Data
+#import Flipside
 
 class TestData(TestCase):
     def test_basic(self):

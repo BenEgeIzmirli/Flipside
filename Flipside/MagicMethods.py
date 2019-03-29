@@ -66,7 +66,7 @@ magic_methods = {
     "__float__" : False,
     "__floor__" : False,
     "__floordiv__" : False,
-    "__format__" : False,
+    "__format__" : None,
     "__func__" : None,
     "__ge__" : True,
     "__get__" : None,
@@ -115,7 +115,7 @@ magic_methods = {
     "__or__" : False,
     "__pos__" : False,
     "__pow__" : False,
-    "__prepare__" : None,           # TODO: look into the __prepare__ magic method
+    "__prepare__" : None,
     "__qualname__" : None,
     "__radd__" : False,
     "__rand__" : False,
@@ -149,8 +149,8 @@ magic_methods = {
     "__xor__" : False
 }
 
-constraining_methods = list(filter(lambda tup:tup[1] , magic_methods.items()))
-nonconstraining_methods = list(filter(lambda tup:tup[1]==False , magic_methods.items()))
+CONSTRAINING_METHODS = list(dict(filter(lambda tup:tup[1] , magic_methods.items())).keys())
+LAZY_METHODS = list(dict(filter(lambda tup:tup[1]==False , magic_methods.items())).keys())
 
 
 

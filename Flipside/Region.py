@@ -1,7 +1,48 @@
-from Flipside import Wrapper,Traversable,DataClass,Data
+from Flipside.Wrapper import Wrapper
+from Flipside.Traversable import Traversable, TraversableList
+from Flipside.Data import Data
 from Flipside.Exceptions import *
+from Flipside.MagicMethods import LAZY_METHODS,CONSTRAINING_METHODS
+
+class RegionMeta(type):
+    def __new__(mcs, name, bases, attrs):
+        for attrname in LAZY_METHODS:
+            attrs[attrname] = mcs.register_lazy_operation(attrname)
+        for attrname in CONSTRAINING_METHODS:
+            attrs[attrname] = mcs.register_constraining_operation(attrname)
+
+    @classmethod
+    def register_lazy_operation(mcs,funcname):
+        def lazy_do(self,*args,**kwargs):
+            if self.solidified:
+                raise Exception("Cannot perform the lazy operation {} on node {} - it has already been solidified.".format(funcname,self.full_name()))
+            if not self.is_leaf():
+                raise Exception("Cannot perform the lazy operation {} on node {} - it is not a leaf node.")
+            # Xref is singleton, so this will not create a new object instance if
+            # our node already has an Xref. Also, Xref is self-updating if our node
+            # changes, so the operation will be immune to any changes in the specific
+            # Region object with our name.
+            Xref(self).lazy_ops.append((funcname,args,kwargs))
+            return self
+        return lazy_do
+
+    @classmethod
+    def register_constraining_operation(mcs,funcname):
+        def do_now(self,*args,**kwargs):
+            if not self.is_leaf():
+                raise Exception("Unable to perform non-lazy operation {} on node {} - it is not a leaf node.".format(funcname,self.full_name()))
+            return getattr(self.value,funcname)(*args,**kwargs)
+        return do_now
 
 class Xref(Wrapper):
+    def __init__(self,childobj):
+        # contains a list of the lazy operations that need to be applied to the
+        # data contained in this node before it can be returned. Each operation
+        # is entered as a tuple in the form (func,args,kwargs).
+        self.lazy_ops = []
+        super().__init__(childobj)
+        childobj.xref = self
+
     def __pre__(self,wrapped_obj):
         if wrapped_obj.expired:
             return wrapped_obj[wrapped_obj.full_name()]
@@ -25,6 +66,15 @@ class Region(Traversable):
         # allows the detection of cyclical dependency loops.
         self.being_solidified = False
 
+        # contains a list of the lazy operations that need to be applied to the
+        # data contained in this node before it can be returned. Each operation
+        # is entered as a tuple in the form (func,args,kwargs).
+        self.lazy_ops = []
+
+        self.xref = None
+
+        self._value = None
+
         Traversable.__init__(self,parent)
 
     # Defining attributes as descriptors allows us to give them lazily instantiated
@@ -42,11 +92,11 @@ class Region(Traversable):
             try:
                 if self.is_leaf():
                     if self.phantom:
-                        raise UnresolvedDependencyError("The value of the node at {} cannot be resolved - it was never assigned a value.")
-                    if isinstance(self.data,Xref):
-                        self._dataobj.add(self.data.dataobj)
+                        raise UnresolvedDependencyError("The value of the node at {} cannot be resolved - it was never assigned a value.".format(self.full_name()))
+                    if isinstance(self.value,Xref):
+                        self._dataobj.add(self.value.dataobj)
                     else:
-                        self._dataobj.add(self.data)
+                        self._dataobj.add(self.value)
                 else:
                     for child in self.children(ordered=True):
                         self._dataobj.add(child.dataobj)
@@ -55,12 +105,25 @@ class Region(Traversable):
             self.solidified = True
             self.being_solidified = False
         return self._dataobj
-    def _deldataobj(self):
-        del self._dataobj
-    dataobj = property(fget=_getdataobj,fdel=_deldataobj)
+    dataobj = property(fget=_getdataobj)
 
+    # The .value property will apply all the lazy operations registered in the
+    # Xref, then return the value of the resulting DataClass object. Querying
+    # the .value property will solidify the DataClass contained in this leaf.
     def _getvalue(self):
-
+        if self._value != None:
+            return self._value
+        if not self.is_leaf():
+            raise Exception("A non-leaf node has no .value property.")
+        ret = self.data.value if isinstance(self.data,Xref) else self.data
+        if self.xref != None:
+            ret.value # solidify the DataClass
+            for (op,args,kwargs) in Xref(self).lazy_ops:
+                ret = getattr(ret,op)(*args,**kwargs)
+            self._value = ret
+            self.dataobj # solidify self
+        return ret
+    value = property(fget=_getvalue)
 
     def __setitem__(self, identifier, value):
         # This performs the Traversable.__setitem__ call, with an error check.
@@ -75,10 +138,15 @@ class Region(Traversable):
 
             return oldnode
 
+        if isinstance(value,TraversableList):
+            return Traversable.__setitem__(self,identifier,value)
+
         errmsg = "Right hand side of assignment expression must be either a DataClass instance, "
         errmsg += "a reference to another Region node (Region instance), or a Region class definition"
         # if value is a DataClass or Xref object instance, we're good to go
-        if isinstance(value, DataClass):
+        # NOTE: we can't do isinstance(value,DataClass) because of the BULLSHIT import system
+        # in Python - this results in a circular dependency error.
+        if isinstance(value,Xref) or "DataClass" in [cls.__name__ for cls in type(value).__bases__]:#isinstance(value, DataClass):
             # This will store the DataClass object in the appropriate Region's .data attribute.
             return traversable_setitem(identifier, value)
         # otherwise, we need to check that we're dealing with a Region instance or class definition.
@@ -146,6 +214,6 @@ class Region(Traversable):
         return self.full_name() == other.full_name()
 
     def _flip(self):
-        if "flip" not in self.__dict__:
+        if "flip" not in self.__class__.__dict__:
             return
         self.flip(*self.flip_args,**self.flip_kwargs)

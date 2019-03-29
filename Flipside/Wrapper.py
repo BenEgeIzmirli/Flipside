@@ -12,11 +12,11 @@
 # It turns out, __getattr__ is only invoked if the standard attribute lookup
 # failed, rather than on every attribute access. For a callback on every
 # attribute access, I would need to use __getattribute__. However, it turned
-# out that this was not sufficient either, for certain syntactic elements
-# that get translated directly into function callbacks without using
-# __getattribute__. That is, overriding __getattribute__ WILL allow you to
-# intercept obj.__len__ calls, but WILL NOT allow you to intercept len(obj)
-# calls. Take a look at the following example:
+# out that this was not sufficient either, because certain syntactic elements
+# get translated directly into function callbacks without using __getattribute__.
+# That is, overriding __getattribute__ WILL allow you to intercept obj.__len__
+# calls, but WILL NOT allow you to intercept len(obj) calls. Take a look at the
+# following example:
 #
 #     class test:
 #         def __len__(self):
@@ -54,8 +54,6 @@
 # them to use __getattribute__ to resolve the appropriate function reference,
 # as implemented below.
 
-from PyTrace import Tracer
-
 class WrapperMeta(type):
     def __new__(mcs, name, bases, attrs):
         mcs.wrapped_instances = {}
@@ -64,13 +62,12 @@ class WrapperMeta(type):
 
 # This class constitutes a transparent wrapper class, allowing the definition
 # of specific pre-access callback functions and hot-swapping of the contained
-# object type. It's not very useful for use cases outside of my specific use
-# case quite yet, but it does the trick. It allows hot-swapping of the wrapped
-# object, between instances of the same type.
+# object type. It allows hot-swapping of the wrapped object, between instances
+# of the same type.
 #
-# one caveat is that this wrapper doesn't play nice with immutable objects.
-# for instance, it won't work very well if you subclass int, then do implicit
-# lookups of its magic methods or static attributes.
+# one caveat is that this wrapper doesn't always play nice with immutable
+# objects. for instance, it won't work very well if you subclass int, then do
+# implicit lookups of its magic methods or static attributes.
 class Wrapper(metaclass=WrapperMeta):
     def __new__(cls, childobj):
         ignorelist = ["__class__"]
@@ -193,14 +190,5 @@ class Wrapper(metaclass=WrapperMeta):
             content = object.__getattribute__(self, "_wrapped_content")
         return object.__getattribute__(content, name)
 
-"""
 
-iframe impelmentation
 
-cors implementation!!
-look more closely at what they've whitelisted
-
-check for xss
-
- 
-"""
