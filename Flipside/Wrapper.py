@@ -79,7 +79,7 @@ class Wrapper(metaclass=WrapperMeta):
         # As we are making the Wrapper object singleton, we first check whether this
         # object exists already in the wrapped_classes synchronization dictionary in
         # the metaclass.
-        key = hash(childobj)
+        key = id(childobj)
         d = type(cls).wrapped_instances
         if key in d:
             return d[key]
@@ -90,7 +90,8 @@ class Wrapper(metaclass=WrapperMeta):
         attrs = dict(object.__getattribute__(cls, "__dict__"))
         attrs["_wrapped_content"] = childobj
         wrappercls = type(name + "_wrapper", (cls,), attrs)
-        wrapper = wrappercls(None)
+        #wrapper = wrappercls(None)
+        wrapper = wrappercls(childobj)
 
         # At this point, we have a wrapper class for which __getattribute__
         # will perform a dynamic lookup in the child object's scope.
@@ -113,6 +114,22 @@ class Wrapper(metaclass=WrapperMeta):
         for funcname in funcnames:
             if funcname in ignorelist:
                 continue
+            # the check below sucks, but I need to do it to filter out descriptor objects.
+            childcls = childobj.__class__
+            childclsfunc = None
+            if hasattr(childobj.__class__,funcname):
+                childclsfunc = getattr(childobj.__class__,funcname)
+            if childclsfunc and isinstance(childclsfunc,property):
+                # property_args = {}
+                # if hasattr(childclsfunc,"__get__"):
+                #     property_args["fget"] = childclsfunc.__get__
+                # if hasattr(childclsfunc,"__set__"):
+                #     property_args["fset"] = childclsfunc.__set__
+                # if hasattr(childclsfunc,"__del__"):
+                #     property_args["fdel"] = childclsfunc.__del__
+                # attrs[funcname] = property(**property_args)
+                attrs[funcname] = childclsfunc
+                continue
             if callable(getattr(childobj, funcname)) and funcname not in attrs:
                 attrs[funcname] = object.__getattribute__(wrapper, "__getattribute__")(funcname)
         newcls = type(name, (wrappercls,), attrs)
@@ -129,7 +146,7 @@ class Wrapper(metaclass=WrapperMeta):
         try:
             object.__getattribute__(self, "__initialized__")
         except:
-            type(self).wrapped_instances[hash(self._wrapped_content)] = self
+            type(self).wrapped_instances[id(self._wrapped_content)] = self
             object.__setattr__(self, "__initialized__", True)
 
     # This function is run immediately before any attribute of the wrapped content is

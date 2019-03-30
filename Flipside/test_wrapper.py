@@ -1,5 +1,5 @@
 from unittest import TestCase
-from Flipside import *
+from Flipside.Wrapper import Wrapper
 
 class TestWrapper(TestCase):
     def test_singleton(self):

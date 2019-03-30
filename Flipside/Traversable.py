@@ -75,7 +75,7 @@ class Traversable(defaultdict):
 
     def root(self):
         ret = self
-        while ret.parent:
+        while ret.parent is not None:
             ret = ret.parent
         return ret
 
@@ -85,7 +85,7 @@ class Traversable(defaultdict):
         # place in the tree. So, checking that should be sufficient. Only the
         # root node is an integrated node but doesn't have a non-empty token.
         tokenstr = repr(self.token)
-        if self.parent and not tokenstr:
+        if self.parent is None and not tokenstr:
             return False
         # if not self.parent:
         #     return False
@@ -97,7 +97,7 @@ class Traversable(defaultdict):
         return repr(self.token)
 
     def full_name(self):
-        if not self.parent:
+        if self.parent is None:
             return ""
         return self.parent.full_name() + "/" + self.name()
         # heritage = [self]
@@ -116,7 +116,7 @@ class Traversable(defaultdict):
             if not tokenstr or tokenstr == ".":
                 continue
             if tokenstr == "..":
-                if not node.parent:
+                if node.parent is None:
                     raise Exception("Cannot traverse up from root node in identifier {}".format(identifier))
                 node = node.parent
                 continue
@@ -125,7 +125,7 @@ class Traversable(defaultdict):
             newtoken = Token(tokenstr)
             nodelist = super(defaultdict,node).__getitem__(newtoken.tag)
             newnode = nodelist[newtoken.index]
-            if not newnode.parent:
+            if newnode.parent is None:
                 newnode.parent = node
             node = newnode
             if newtoken.is_indeterminate():
@@ -141,15 +141,15 @@ class Traversable(defaultdict):
             return super(defaultdict,self).__setitem__(key, value)
         node = Traversable.__getitem__(self,key)
         ret = node
-        if not node.parent:
+        if node.parent is None:
             raise Exception("No assignment allowed to the root node.")
         if isinstance(value,Traversable):
             token = node.token
             newnode = node.parent
             node.expired = True
             node = newnode
-            if not node:
-                raise Exception("No assignment allowed to the root node.")
+            # if node.parent is None:
+            #     raise Exception("No assignment allowed to the root node. (key={})".format(key))
             if token.tag in self.keys():
                 nodelist = super(defaultdict,node).__getitem__(token.tag)
                 del nodelist
@@ -161,7 +161,7 @@ class Traversable(defaultdict):
         else:
             node.data = value
             node.phantom = False
-        while node.parent:
+        while node.parent is not None:
             if not node.phantom:
                 node.parent.phantom = False
             if node.token not in node.parent.order:

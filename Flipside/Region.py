@@ -10,6 +10,8 @@ class RegionMeta(type):
             attrs[attrname] = mcs.register_lazy_operation(attrname)
         for attrname in CONSTRAINING_METHODS:
             attrs[attrname] = mcs.register_constraining_operation(attrname)
+        print(name,attrs.keys())
+        return type.__new__(mcs,name,bases,attrs)
 
     @classmethod
     def register_lazy_operation(mcs,funcname):
@@ -17,7 +19,7 @@ class RegionMeta(type):
             if self.solidified:
                 raise Exception("Cannot perform the lazy operation {} on node {} - it has already been solidified.".format(funcname,self.full_name()))
             if not self.is_leaf():
-                raise Exception("Cannot perform the lazy operation {} on node {} - it is not a leaf node.")
+                raise Exception("Cannot perform the lazy operation {} on node {} - it is not a leaf node.".format(funcname,self.full_name()))
             # Xref is singleton, so this will not create a new object instance if
             # our node already has an Xref. Also, Xref is self-updating if our node
             # changes, so the operation will be immune to any changes in the specific
@@ -47,7 +49,7 @@ class Xref(Wrapper):
         if wrapped_obj.expired:
             return wrapped_obj[wrapped_obj.full_name()]
 
-class Region(Traversable):
+class Region(Traversable,metaclass=RegionMeta):
 
     def __init__(self,*args,parent=None,**kwargs):
         self.flip_args = args
@@ -86,13 +88,16 @@ class Region(Traversable):
     def _getdataobj(self):
         if not self.solidified:
             if self.being_solidified:
-                raise CyclicalDependencyError(repr(self))
+                raise CyclicalDependencyError(self.full_name())
             self.being_solidified = True
             self._dataobj = Data()
+            raise_cyclical = None
             try:
                 if self.is_leaf():
                     if self.phantom:
                         raise UnresolvedDependencyError("The value of the node at {} cannot be resolved - it was never assigned a value.".format(self.full_name()))
+                    val = self.value
+
                     if isinstance(self.value,Xref):
                         self._dataobj.add(self.value.dataobj)
                     else:
@@ -101,7 +106,9 @@ class Region(Traversable):
                     for child in self.children(ordered=True):
                         self._dataobj.add(child.dataobj)
             except CyclicalDependencyError as e:
-                raise CyclicalDependencyError(repr(self) + " -> " + str(e))
+                raise_cyclical = str(e)
+            if raise_cyclical:
+                raise CyclicalDependencyError(self.full_name() + " -> " + raise_cyclical)
             self.solidified = True
             self.being_solidified = False
         return self._dataobj
@@ -118,7 +125,7 @@ class Region(Traversable):
         ret = self.data.value if isinstance(self.data,Xref) else self.data
         if self.xref != None:
             ret.value # solidify the DataClass
-            for (op,args,kwargs) in Xref(self).lazy_ops:
+            for (op,args,kwargs) in self.xref.lazy_ops:
                 ret = getattr(ret,op)(*args,**kwargs)
             self._value = ret
             self.dataobj # solidify self
@@ -210,8 +217,8 @@ class Region(Traversable):
     # wrapped in the Wrapper (or Xref) classes.
     def __hash__(self):
         return hash(self.full_name())
-    def __eq__(self,other):
-        return self.full_name() == other.full_name()
+    # def __eq__(self,other):
+    #     return self.full_name() == other.full_name()
 
     def _flip(self):
         if "flip" not in self.__class__.__dict__:
