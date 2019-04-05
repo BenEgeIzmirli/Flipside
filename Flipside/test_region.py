@@ -2,29 +2,29 @@ from unittest import TestCase
 from Flipside.DataClasses import *
 
 class TestRegion(TestCase):
-    def basic_region(self):
-        # class MyRegion(Region):
-        #     def flip(self):
-        #         self["a"] = UInt(8,5,5)
-        #         self["b"] = String("hi world")
-        #         self["c"] = MySubRegion
-        # print(dir(MyRegion()))
+
+    def test_basic(self):
         class MyRegion(Region):
             def flip(self):
                 self["a"] = UInt(8,5,5)
                 self["b"] = String("hi world")
-                self["c"] = MySubRegion
-        # print(dir(MyRegion()))
+        reg = MyRegion()
+        reg._flip()
+        self.assertEqual(reg.dataobj.tobytes(),b'\x05hi world')
+
+    def test_region_arithmetic(self):
+        class MyRegion(Region):
+            def flip(self):
+                self["a"] = UInt(8, 0, 100)
+                self["b"] = MySubRegion
+
         class MySubRegion(Region):
             def flip(self):
-                self["a"] = self["/a"] + 1
-                self["b"] = String("hi again")
-        # print(dir(MySubRegion()))
-        return MyRegion
+                self["a"] = (self["/a"] + 1) * 2
 
-    def test_basic(self):
-        reg = self.basic_region()()
-        reg._flip()
-        # TODO: Wrapper does not play well with descriptor objects. Remove Wrapper from the framework, it sux.
-        print(reg.display())
-        self.assertEqual(reg.dataobj.tobytes(),b'\x05hi world\x07hi again')
+        for i in range(1):
+            reg = MyRegion()
+            reg._flip()
+            nums = [int(b) for b in reg.dataobj.tobytes()]
+            self.assertEqual(nums[1],(nums[0]+1)*2)
+

@@ -16,22 +16,22 @@ class DataClassMeta(type):
     @classmethod
     def register_lazy_operation(mcs,funcname):
         def lazy_do(self,*args,**kwargs):
-            if self.solidified:
-                raise Exception("Cannot perform the lazy operation {} on node {} - it has already been solidified.".format(funcname,self.full_name()))
-
             # Remove this line and the deepcopy line in the for loop to make the DataClass
             # object modify itself when lazy operations are performed on it. Commenting out
             # these two lines will make the DataClass objects "disposable", not commenting
             # them out will make them act more like the base datatypes they represent.
             self = self.deepcopy() # manually doing it is faster than using copy.deepcopy()
 
+            if self.solidified:
+                # raise Exception("Cannot perform the lazy operation {} - this DataClass has already been solidified.".format(funcname))
+                self._value = getattr(self.value, funcname)(*args, **kwargs)
+                return self
+
             newargs = []
             for arg in args:
-                if isinstance(arg,Region):
-                    arg = Xref(arg)
                 if isinstance(arg,DataClass):
                     arg = arg.deepcopy()
-                if isinstance(arg,Xref) or isinstance(arg,DataClass):
+                if isinstance(arg,Region) or isinstance(arg,DataClass):
                     depname = "_{}".format(len(self.dependencies))
                     setattr(self,depname,arg)
                     self.dependencies.append(depname)
@@ -77,25 +77,16 @@ class DataClass(metaclass=DataClassMeta):
         #     attrs = {**attrs,**object.__getattribute__(base,"__dict__")}
         # attrs = {**attrs,**cls.__dict__})
 
-        name = cls.__name__+"WithBoundLazyAttributes"
+        name = cls.__name__+"_"
         bases = cls.__mro__
         attrs = dict(cls.__dict__)
         attrs["parent_class"] = cls
-        attrs["kwargs"] = kwargs
+        attrs["lazy_kwargs"] = kwargs
         attrs["dependencies"] = []
         for key,value in kwargs.items():
             _key = "_"+key
-            if isinstance(value,DataClass) or isinstance(value,Xref):
+            if isinstance(value,DataClass) or isinstance(value,Region):
                 attrs[_key] = value
-                attrs["dependencies"].append(_key)
-            elif isinstance(value,Region):
-                # Cast the value to an Xref object. Casting it to an Xref allows it to be
-                # resilient to the referenced node being reassigned to a different Region
-                # instance later - because of the hotswappable construction of the Wrapper
-                # class, and the implementation of the __pre__ method in Xref, if the Region
-                # object in value expires (is no longer a part of the tree), the Xref
-                # instance will automatically update itself to point to the replacement node.
-                attrs[_key] = Xref(value)
                 attrs["dependencies"].append(_key)
             else:
                 attrs[_key] = value
@@ -121,7 +112,8 @@ class DataClass(metaclass=DataClassMeta):
 
         self.ops = []
 
-        self.kwargs = {**self.kwargs, **kwargs}
+        self.instance_kwargs = kwargs
+        self.kwargs = {**self.lazy_kwargs, **kwargs}
 
         for key,value in kwargs.items():
             setattr(self,key,value)
@@ -136,7 +128,7 @@ class DataClass(metaclass=DataClassMeta):
 
     def _getkwarg(self,kw):
         ret = getattr(self,kw)
-        if isinstance(ret,Xref):
+        if isinstance(ret,Region):
             ret = ret.value # Region.value returns a DataClass
         if isinstance(ret,DataClass):
             return ret.value
@@ -153,7 +145,7 @@ class DataClass(metaclass=DataClassMeta):
                     if not dep.solidified:
                         if isinstance(dep,DataClass):
                             setattr(self,depname,dep.value)
-                        else: # must be an Xref object here
+                        else: # must be a Region object here
                             if dep.is_leaf():
                                 setattr(self,depname,dep.data.value)
                             else:
@@ -305,7 +297,7 @@ def Choose(*items,weights=None):
     if weights == None:
         element = items[np.random.randint(0,len(items))]
     else:
-        assert len(weights) == self.num_items
+        assert len(weights) == len(items)
         dart = np.random.uniform(0.0,sum(weights))
         i = 0
         for w in weights:
