@@ -16,7 +16,7 @@ class TestDataClasses(TestCase):
         # test binary operations with non-DataClass second operand
         a = UInt(8,5,5)
         if a+1 != 6:
-            self.fail()
+            self.fail("{} != 6".format((a+1).value))
 
         if 1+a != 6:
             self.fail()
@@ -26,13 +26,12 @@ class TestDataClasses(TestCase):
         b = UInt(8,6,6)
         c = a+b
 
-        print("{}".format(c))
-
         if c != 11:
             self.fail("{} != {}".format(a+b,11))
 
-        self.assertIsNone(a._value)
-        self.assertIsNone(b._value)
+        # DataClass objects don't work this way any more.
+        # self.assertIsNone(a._value)
+        # self.assertIsNone(b._value)
 
     def test_bounds(self):
         minval = 255

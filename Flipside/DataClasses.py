@@ -29,6 +29,8 @@ class DataClassMeta(type):
 
             newargs = []
             for arg in args:
+                # This is the other line (technically two lines) to be removed to make the
+                # DataClass objects disposable.
                 if isinstance(arg,DataClass):
                     arg = arg.deepcopy()
                 if isinstance(arg,Region) or isinstance(arg,DataClass):
@@ -106,6 +108,11 @@ class DataClass(metaclass=DataClassMeta):
         # set to True once a concrete value is assigned to self._value
         self.solidified = False
 
+        # holds None if this is the first instance of this DataClass object. If
+        # this instance is a deepcopy() of a DataClass object, this will point to
+        # the original instance that was deepcopy'd to create this instance.
+        self.original = None
+
         # set to True if it has started to solidify, but has not finished. This
         # allows the detection of cyclical dependency loops.
         self.being_solidified = False
@@ -124,6 +131,7 @@ class DataClass(metaclass=DataClassMeta):
         ret.solidified = self.solidified
         ret.being_solidified = self.being_solidified
         ret.ops = [[e for e in tup] for tup in self.ops]
+        ret.original = self
         return ret
 
     def _getkwarg(self,kw):
@@ -135,30 +143,34 @@ class DataClass(metaclass=DataClassMeta):
         return ret
 
     def _getvalue(self):
-        if not self.solidified:
-            if self.being_solidified:
-                raise CyclicalDependencyError(repr(self))
-            self.being_solidified = True
-            try:
-                for depname in self.dependencies:
-                    dep = getattr(self,depname)
-                    if not dep.solidified:
-                        if isinstance(dep,DataClass):
-                            setattr(self,depname,dep.value)
-                        else: # must be a Region object here
-                            if dep.is_leaf():
-                                setattr(self,depname,dep.data.value)
-                            else:
-                                setattr(self,depname,dep.dataobj)
-            except CyclicalDependencyError as e:
-                raise CyclicalDependencyError(repr(self)+" -> " + str(e))
-            self.solidified = True
-            self.being_solidified = False
+        if self.solidified:
+            return self._value
+        if self.being_solidified:
+            raise CyclicalDependencyError(repr(self))
+        self.being_solidified = True
+        try:
+            for depname in self.dependencies:
+                dep = getattr(self, depname)
+                if not dep.solidified:
+                    if isinstance(dep, DataClass):
+                        setattr(self, depname, dep.value)
+                    else:  # must be a Region object here
+                        if dep.is_leaf():
+                            setattr(self, depname, dep.data.value)
+                        else:
+                            setattr(self, depname, dep.dataobj)
+        except CyclicalDependencyError as e:
+            raise CyclicalDependencyError(repr(self) + " -> " + str(e))
+        if self.original is not None:
+            self._value = self.original.value
+        else:
             self.validate()
             self._value = self.new_value()
-            for opname,args,kwargs in self.ops:
-                args = [arg.__get__(self) if isinstance(arg,property) else arg for arg in args]
-                self._value = getattr(self._value,opname)(*args,**kwargs)
+        self.solidified = True
+        self.being_solidified = False
+        for opname,args,kwargs in self.ops:
+            args = [arg.__get__(self) if isinstance(arg,property) else arg for arg in args]
+            self._value = getattr(self._value,opname)(*args,**kwargs)
         return self._value
     def _delvalue(self):
         del self._value
@@ -183,6 +195,8 @@ class DataClass(metaclass=DataClassMeta):
     def new_value(self):
         raise NotImplementedError()
 
+class MAXVAL:
+    pass
 
 class _Int(DataClass):
     def __new__(cls, bitnum=None, lower=None, upper=None, strict=1.0, lean=0., extremophilia=1.):
@@ -232,13 +246,29 @@ class _Int(DataClass):
         ret.ops.append(("__abs__",[],{}))
         return ret
 
+# Usage:
+#
+# UInt(N) - random N-bit number
+# UInt(N,V) - Specifically the number V represented in N bits
+# UInt(N,V1,V2) - An N-bit number between V1 and V2
+#
+# Any value of V, V1, or V2 can also be MAXVAL, which will always take the value 2**N-1.
+#
 class UInt(_Int):
     def validate(self):
         assert self.bitnum > 0
-        if self.lower == None:
+        if self.lower is None: # First use case, random number in bit range
             self.lower = 0
-        if self.upper == None:
             self.upper = 2 ** self.bitnum - 1
+        else:
+            if self.lower is MAXVAL:
+                self.lower = 2 ** self.bitnum - 1
+            if self.upper is None: # Second use case, specifically the value in self.lower
+                self.upper = self.lower
+            else: # Third use case, value between self.lower and self.upper
+                if self.upper is MAXVAL:
+                    self.upper = 2 ** self.bitnum - 1
+
         assert type(self.lower) == type(self.upper) == int
         assert self.lower <= self.upper
         assert self.lower >= 0

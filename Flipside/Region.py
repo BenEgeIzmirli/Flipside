@@ -1,4 +1,3 @@
-from Flipside.Wrapper import Wrapper
 from Flipside.Traversable import Traversable, TraversableList
 from Flipside.Data import Data
 from Flipside.Exceptions import *
@@ -93,7 +92,7 @@ class Region(Traversable,metaclass=RegionMeta):
                     if self.phantom:
                         raise UnresolvedDependencyError("The value of the node at {} cannot be resolved - it was never assigned a value.".format(self.full_name()))
                     if isinstance(self.value,Xref):
-                        self._dataobj.add(self.value.region.dataobj)
+                        self._dataobj.add(self.value)#.region.dataobj)
                     else:
                         self._dataobj.add(self.value)
                 else:
@@ -173,6 +172,7 @@ class Region(Traversable,metaclass=RegionMeta):
             # the two cases is given by the Traversable.integrated() function.
             if isinstance(value,Region):
                 if value.integrated():
+                    # TODO: The casting-to-Xref was removed here. Look into impact and resolution.
                     # Cast the instance to an Xref and have it assigned to self.data. Casting it
                     # to an Xref allows it to be resilient to the referenced node being reassigned
                     # to a different Region instance later - because of the hotswappable construction

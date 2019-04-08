@@ -135,7 +135,7 @@ class Traversable(defaultdict):
 
     # If a node was replaced, will return the old node, otherwise, will return
     # the newly created node. That is, it will return the value that __getitem__
-    # returned, before the __setitem__ operation is performed.
+    # would have returned before the __setitem__ operation was performed.
     def __setitem__(self, key, value):
         if isinstance(value,TraversableList):
             return super(defaultdict,self).__setitem__(key, value)
