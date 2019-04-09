@@ -3,6 +3,10 @@ from Flipside.Data import Data
 from Flipside.Exceptions import *
 from Flipside.MagicMethods import LAZY_METHODS,CONSTRAINING_METHODS
 
+# This metaclass allows the Region class to provide base-case implementations
+# for any unimplemented magic-method operations. Lazy operations will not
+# solidify the Region and its children/data, they will simply mark that the
+# specified operation needs to be done before the node's value can be returned.
 class RegionMeta(type):
     def __new__(mcs, name, bases, attrs):
         for attrname in LAZY_METHODS:
@@ -11,29 +15,65 @@ class RegionMeta(type):
             attrs[attrname] = mcs.register_constraining_operation(attrname)
         return type.__new__(mcs,name,bases,attrs)
 
+    # wraps any lazy operations, as enumerated in Flipside.MagicMethods
     @classmethod
     def register_lazy_operation(mcs,funcname):
+        # Lazy operations are marked in the self.lazy_ops instance variable.
+        # At solidify-time, these operations are applied in the order that they
+        # were specified.
         def lazy_do(self,*args,**kwargs):
             if self.solidified:
-                raise Exception("Cannot perform the lazy operation {} on node {} - it has already been solidified.".format(funcname,self.full_name()))
+                # If the node has been solidified already, there is no point in
+                # adding an operation to the "lazy_ops" queue, because it will not
+                # be consumed - lazy operations are consumed at solidify-time.
+                # Instead we apply the operation immediately and return the result.
+                return mcs.register_constraining_operation(funcname)(self,*args,**kwargs)
+                #raise Exception("Cannot perform the lazy operation {} on node {} - it has already been solidified.".format(funcname,self.full_name()))
             if not self.is_leaf():
                 raise Exception("Cannot perform the lazy operation {} on node {} - it is not a leaf node.".format(funcname,self.full_name()))
-            # Xref is singleton, so this will not create a new object instance if
-            # our node already has an Xref. Also, Xref is self-updating if our node
-            # changes, so the operation will be immune to any changes in the specific
-            # Region object with our name.
+            # We add a lazy operation to the "temp_lazy_ops" queue. The temporary
+            # queue will be transferred over to the "lazy_ops" variable in __setitem__.
+            # Here is why this is necessary:
+            #    self["a"] = self["b"] + 5
+            # Here, self["b"] + 5 is evaluated, and ends up registering the following
+            # into the "b" Region's temp_lazy_ops list:
+            #    ("__add__",5)
+            # We don't want this added to the "b" Region's lazy_ops list, because it's
+            # not an operation that we want applied to the "b" Region! We instead want
+            # it added to the "a" Region's lazy_ops list. So, in this line we append
+            # lazy operations to the current Region's temp_lazy_ops list, and if the
+            # Region is assigned into another node, at that point we carry over the
+            # temp_lazy_ops to the recipient node's lazy_ops.
             self.temp_lazy_ops.append((funcname,args,kwargs))
+            # todo: cast plain int or str arguments into DataClass objects, to provide
+            # todo: visibility to the fuzzing harness.
             return self
         return lazy_do
 
+    # wraps any constraining operations, as enumerated in Flipside.MagicMethods
     @classmethod
     def register_constraining_operation(mcs,funcname):
+        # Constraining operations solidify the object (with the call to self.value)
+        # and do the operation immediately on the value returned.
         def do_now(self,*args,**kwargs):
             if not self.is_leaf():
                 raise Exception("Unable to perform non-lazy operation {} on node {} - it is not a leaf node.".format(funcname,self.full_name()))
             return getattr(self.value,funcname)(*args,**kwargs)
         return do_now
 
+# This class acts as a simple wrapper for a Region object. This is necessary
+# when assigning a symbolic reference to another Region's value to a particular
+# Region. For instance, in the following example:
+#   self["a"] = UInt(8)
+#   self["b"] = self["a"]
+# The first line assigns the value UInt(8) (a DataClass instance) to the "a" node.
+# The second line then tries to assign the value self["a"] (a Region instance) to
+# the "b" node. BUT, the inner workings of the Traversable class mean that any
+# Region object that is sent to Traversable.__setitem__ will be assigned as a child
+# node. We don't want the self["a"] node to be a child node of self["b"]. As a
+# result, we wrap the Region object in this Xref wrapper, which is not a subclass
+# of Traversable, so that the Traversable.__setitem__ function will appropriately
+# store this reference as data.
 class Xref:
     def __init__(self,region):
         self.region = region
@@ -74,28 +114,36 @@ class Region(Traversable,metaclass=RegionMeta):
 
         Traversable.__init__(self,parent)
 
-    # Defining attributes as descriptors allows us to give them lazily instantiated
-    # values: https://docs.python.org/3/howto/descriptor.html
-    # Each time the value of dataobj is queried, it will get new fuzz values from
-    # each of the nodes in the tree. It WILL NOT, however, change the structure of
-    # the tree, so any logical relationships between your regions are likely to be
-    # broken.
+    # The dataobj descriptor solidifies the node and returns the Data object
+    # that contains the bytes, as generated by the rest of the tree under this
+    # node.
     def _getdataobj(self):
         if not self.solidified:
-            # if self.being_solidified:
-            #     raise CyclicalDependencyError(self.full_name())
+            # Every node that is being solidified has its being_solidified flag
+            # marked. If the recursion comes across a node that is being_solidified,
+            # it indicates that the node was a dependency of itself, or that it
+            # needs to be solidified in order to solidify itself.
+            if self.being_solidified:
+                raise CyclicalDependencyError(self.full_name())
             self.being_solidified = True
             self._dataobj = Data()
+            # We use this raise_cyclical flag in order to prevent messy-looking
+            # stack traces when a CyclicalDependencyError is detected.
             raise_cyclical = None
             try:
+                # if this is a leaf node, our Data object only contains the bytes
+                # specified by the data held by this node. querying self.value
+                # returns the DataClass object held by this node, if a DataClass
+                # object is held by this node, or the DataClass object at the end
+                # of an Xref chain of node references, as implemented in _getvalue.
                 if self.is_leaf():
                     if self.phantom:
                         raise UnresolvedDependencyError("The value of the node at {} cannot be resolved - it was never assigned a value.".format(self.full_name()))
-                    if isinstance(self.value,Xref):
-                        self._dataobj.add(self.value)#.region.dataobj)
-                    else:
-                        self._dataobj.add(self.value)
+                    self._dataobj.add(self.value)
                 else:
+                    # If we are not in a leaf node, then add the data objects of each
+                    # of the children in the order that they were specified in the
+                    # structure definition.
                     for child in self.children(ordered=True):
                         self._dataobj.add(child.dataobj)
             except CyclicalDependencyError as e:
@@ -109,54 +157,94 @@ class Region(Traversable,metaclass=RegionMeta):
 
     # The .value property will apply all the lazy operations registered in the
     # Xref, then return the value of the resulting DataClass object. Querying
-    # the .value property will solidify the DataClass contained in this leaf.
+    # the .value property will solidify the DataClass contained in this leaf,
+    # or the DataClass contained at the end of the Xref chain held by this leaf.
     def _getvalue(self):
         if self._value != None:
             return self._value
         if not self.is_leaf():
             raise Exception("A non-leaf node has no .value property.")
+        # If we are holding an Xref chain, recurse into it to get the DataClass
+        # object at the end of the chain, with all the lazy operations along the
+        # way applied to it.
         ret = self.data.region.value if isinstance(self.data,Xref) else self.data
         if len(self.lazy_ops):
-            #ret.value # solidify the DataClass
             for (op,args,kwargs) in self.lazy_ops:
+                # For each registered lazy operation, call the operation op (for
+                # instance, "__add__") on the DataClass. This will return a
+                # deepcopy()'d version of the DataClass. See the DataClass
+                # documentation for a description of the implementation of
+                # deepcopy for DataClass objects.
                 ret = getattr(ret,op)(*args,**kwargs)
             self._value = ret
-            #self.dataobj # solidify self
         return ret
     value = property(fget=_getvalue)
 
     def __setitem__(self, identifier, value):
-        # This performs the Traversable.__setitem__ call, with an error check.
+        # This performs the Traversable.__setitem__ call, with an error check and
+        # lazy operation transferring functionality.
         def traversable_setitem(identifier, value):
+            # If an Xref is passed to traversable_setitem, we know that the setitem
+            # call is happening through a line such as:
+            #    self["a"] = self["b"] + 5
+            # where (self["b"] + 5) evaluates to a Region object with ("__add__",5)
+            # in self.temp_lazy_ops (see the RegionMeta.register_lazy_operation
+            # comments). This Region object is turned into an Xref instance in
+            # __setitem__, before it is passed to traversable_setitem. If transfer_ops
+            # is True, then below we transfer the temp_lazy_ops operations to lazy_ops
+            # for the asignee node, or self["a"] in this example.
             transfer_ops = False
             if isinstance(value,Xref) and isinstance(value.region, Region) and value.region.integrated():
                 transfer_ops = True
-            oldnode = Traversable.__setitem__(self, identifier, value)
+
             # Traversable.__setitem__ returns the new node if a new node was created,
             # or the old node if the node was replaced. Either way, it returns what
             # Traversable.__getitem__ would have returned right before __setitem__
             # was called.
+            # This block checks that we did not try to modify a node that has already
+            # been solidified.
+            oldnode = Traversable.__setitem__(self, identifier, value)
             if oldnode.solidified:
                 raise SolidificationError("Cannot modify the node at {} - it has already been solidified.".format(oldnode.full_name()))
 
+            # Here we transfer the operations from the RHS of the assignment expression
+            # to the node at the LHS of the assignment expression.
             if transfer_ops:
+                # First, get the current node pointed to by the LHS of the assignment
                 newnode = Traversable.__getitem__(self, identifier)
+                # Then, fake-deepcopy the temp_lazy_ops into the lazy_ops of the new node
                 newnode.lazy_ops = [(string,[e for e in tup],{k:v for k,v in dicty.items()}) for string,tup,dicty in value.region.temp_lazy_ops]
+                # Finally, zero out the temp_lazy_ops because the operations have already
+                # been consumed
                 value.region.temp_lazy_ops = []
 
             return oldnode
 
+        # This is necessary in order to not break the functionality of the base Traversable class,
+        # which does its magic entirely through __setitem__, which we are overriding. It turns out,
+        # the Traversable class handles all input data types as just plain "data", unless the data
+        # type passed to it in "value" is of type TraversableList. So, if we encounter that datatype,
+        # we assume that the Traversable object is doing some internal operations, and we pass it
+        # through to the base class.
         if isinstance(value,TraversableList):
             return Traversable.__setitem__(self,identifier,value)
 
         errmsg = "Right hand side of assignment expression must be either a DataClass instance, "
         errmsg += "a reference to another Region node (Region instance), or a Region class definition"
+
         # if value is a DataClass or Xref object instance, we're good to go
         # NOTE: we can't do isinstance(value,DataClass) because of the BULLSHIT import system
         # in Python - this results in a circular dependency error.
         if "DataClass" in [cls.__name__ for cls in type(value).__bases__]:#isinstance(value, DataClass):
             # This will store the DataClass object in the appropriate Region's .data attribute.
             return traversable_setitem(identifier, value)
+
+        # In this case, we are dealing with a Region node that has already been incorporated into the
+        # tree earlier. Therefore, we are apparently attempting to link the value of this node to the
+        # value of another node (plus some modifications held in temp_lazy_ops), so we will cast the
+        # value to an Xref object and assign it into self.data using traversable_setitem. (Note that
+        # if we attempted to call traversable_setitem with the value directly instead of casting it
+        # to an Xref first, it would be incorporated as a child node, and that is not what we want.)
         if isinstance(value,Region) and value.integrated():
             return traversable_setitem(identifier, Xref(value))
         # otherwise, we need to check that we're dealing with a Region instance or class definition.
@@ -217,14 +305,6 @@ class Region(Traversable,metaclass=RegionMeta):
 
         return ret
 
-    # Defining __eq__ and __hash__ allows the Region object to properly be singleton when
-    # wrapped in the Wrapper (or Xref) classes.
-    # def __hash__(self):
-    #     return hash(self.full_name())
-    # def __eq__(self,other):
-    #     return self.full_name() == other.full_name()
-
     def _flip(self):
-        if "flip" not in self.__class__.__dict__:
-            return
-        self.flip(*self.flip_args,**self.flip_kwargs)
+        if "flip" in self.__class__.__dict__:
+            self.flip(*self.flip_args,**self.flip_kwargs)

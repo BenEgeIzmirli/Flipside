@@ -2,7 +2,6 @@ from unittest import TestCase
 from Flipside.DataClasses import *
 
 class TestRegion(TestCase):
-
     def test_basic(self):
         class MyRegion(Region):
             def flip(self):
@@ -68,3 +67,40 @@ class TestRegion(TestCase):
             reg._flip()
             nums = [int(b) for b in reg.dataobj.tobytes()]
             self.assertEqual(nums[0],nums[1]*5)
+
+    def test_nested_references(self):
+        class MyRegion(Region):
+            def flip(self):
+                self["a"] = UInt(8)
+                self["b"] = UInt(8,0,self["a"])
+                self["c"] = UInt(8,0,self["d"])
+                self["d"] = UInt(8)
+        for i in range(20):
+            reg = MyRegion()
+            reg._flip()
+            nums = [int(b) for b in reg.dataobj.tobytes()]
+            self.assertGreaterEqual(nums[0],nums[1])
+            self.assertGreaterEqual(nums[3],nums[2])
+
+    def test_subclass_arg_passing(self):
+        class MyRegion(Region):
+            def flip(self):
+                self["hi"] = String("hello")
+                for i in range(5):
+                    self["a:"] = MySubRegion(i)
+        class MySubRegion(Region):
+            def flip(self,i):
+                self["a"] = UInt(8,i)
+        reg = MyRegion()
+        reg._flip()
+        self.assertEqual(reg.dataobj.tobytes(),b'hello\x00\x01\x02\x03\x04')
+
+    def test_reassigning_values(self):
+        class MyRegion(Region):
+            def flip(self):
+                self["a"] = UInt(8,5)
+                self["b"] = self["a"] + 1
+                self["a"] = UInt(8,7)
+        reg = MyRegion()
+        reg._flip()
+        self.assertEqual(reg.dataobj.tobytes(),b'\x07\x08')

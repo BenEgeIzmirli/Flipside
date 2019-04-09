@@ -1,10 +1,40 @@
-#from Flipside import Xref,Region,CyclicalDependencyError
-from Flipside.Region import Region,Xref
+from Flipside.Region import Region
 from Flipside.Exceptions import CyclicalDependencyError
 from Flipside.MagicMethods import LAZY_METHODS,CONSTRAINING_METHODS
 from random import betavariate
 import numpy as np
 
+# This metaclass allows the DataClass class to provide base-case implementations
+# for any unimplemented magic-method operations. Lazy operations will deepcopy the
+# DataClass, in the following way:
+#   A
+#   |
+#   |copy
+#   |
+#   A'  +  B
+#     \  /
+#      \/
+#      |copy
+#      |
+#  (A' +  B)'  +  5
+# This example traces the evaluation of the expression (A+B+5), where A and B are
+# DataClass objects. We start off with the DataClass A, and the first operation
+# that is applied to it is the lazy operation "__add__", with the operand B. The
+# DataClassMeta.register_lazy_operation function first makes a linked-deepcopy of
+# A (A'), such that the value of A' is linked to the value of A. However, the fact
+# that it is a distinct DataClass instance means that A' can hold lazy operations
+# without affecting the value of A. We now have a DataClass object that is derived
+# from A, with the lazy operation ("__add__",B) registered in it. We now need to
+# add 5 to this result, so that whole DataClass is linked-deepcopy'd in the same
+# way to make (A' + B)', which can now have the lazy operation ("__add__",5)
+# registered in it. As a result, a snippet of code like the following will work:
+#    A = UInt(8,0,50)
+#    B = A+5
+#    C = A+8
+#    assert(C-B == 3)
+# This implementation is optimal because when we specify B = A+5 or C = A+8, we
+# are defining the values of B and C relative to a symbolic region A, not just to
+# a random-number generator.
 class DataClassMeta(type):
     def __new__(mcs, name, bases, attrs):
         for attrname in LAZY_METHODS:
@@ -62,8 +92,16 @@ class DataClassMeta(type):
             return getattr(self.value,funcname)(*args,**kwargs)
         return do_now
 
-class DataClass(metaclass=DataClassMeta):
-    # argspec = {}
+class DataClass:
+    # Any parameters passed to DataClass's __new__ method will be applied as
+    # lazy values, meaning that their value will not be queried until
+    # absolutely necessary. For instance, if the kwargs passed to __new__ are
+    # {"a":5,"b":UInt(8)}, then the implementer of the DataClass interface
+    # can simply refer to "a" and "b" as self.a and self.b in their
+    # implementations of validate() and new_value(), and use their results as
+    # integers - there is no need to do messy "if isinstance(self.b,DataClass)"
+    # type logic in validate() and new_value() because it is all done
+    # automatically in the DataClass interface.
     def __new__(cls,**kwargs):
         if hasattr(cls,"parent_class"):
             cls = cls.parent_class
@@ -125,6 +163,8 @@ class DataClass(metaclass=DataClassMeta):
         for key,value in kwargs.items():
             setattr(self,key,value)
 
+    # The deepcopy implementation is discussed in the comments above the
+    # DataClassMeta implementation.
     def deepcopy(self):
         ret = self.parent_class(**self.kwargs)
         ret._value = self._value
@@ -134,6 +174,20 @@ class DataClass(metaclass=DataClassMeta):
         ret.original = self
         return ret
 
+    # This function retrieves the value represented by the instance attribute
+    # specified in "kw". The usage of this is in using the arguments passed to
+    # the class constructor. Let's say the argument "arg=UInt(8)" is passed to
+    # DataClass.__new__. In this case, the instance variable "_arg" will hold
+    # the UInt object (see DataClass.__new__), and the instance variable "arg"
+    # will hold a data descriptor which will call _getkwarg to get the value
+    # represented by "_arg". So, by evaluating the value represented by "_arg"
+    # and returning that, we allow implementations of the DataClass interface
+    # to write "self.arg" and get back an integer, rather than the DataClass
+    # object.
+    # As a result, the DataClass object transparently allows the implementer
+    # to ignore whether the parameters passed to DataClass.__new__ are builtin
+    # types, DataClass objects, or Region objects - calling self.arg will give
+    # you the concrete value represented by that parameter.
     def _getkwarg(self,kw):
         ret = getattr(self,kw)
         if isinstance(ret,Region):
@@ -338,54 +392,3 @@ def Choose(*items,weights=None):
         element = items[i]
     return element
 
-
-# class Apply(DataClass):
-#     def __init__(self, func, *args, **kwargs):
-#         DataClass.__init__(self)
-#         self.func = func
-#         self.argnum = len(args)
-#         for i in range(len(args)):
-#             self.set_attribute("arg{}".format(i), args[i])
-#
-#     def __repr__(self):
-#         s = self.__class__.__name__ + "({})".format(
-#             ",".join(
-#                 [
-#                     self.func.__name__,
-#                     ",".join(
-#                         [str(self.get_attribute("arg{}".format(i))) for i in range(self.argnum)]
-#                     )
-#                 ]
-#             )
-#         )
-#         if self.v == None:
-#             return s
-#         return s + " [{}]".format(self.v)
-#
-#     def value(self):
-#         args = []
-#         for i in range(self.argnum):
-#             arg = self.get_attribute("arg{}".format(i))
-#             if isinstance(arg, DataClass):
-#                 args.append(arg.v)
-#             else:
-#                 args.append(arg)
-#         #         if "len" in repr(self.func):
-#         #             print("running {} with args {}, result is {}".format(self.func,args,self.func(*args)))
-#         return self.func(*args)
-#
-#     def datatype(self):
-#         if self.v == None:
-#             return None
-#         return type(self.v)
-#
-#
-# class Empty(DataClass):
-#     def __repr__(self):
-#         return "Empty (unspecified value)"
-#
-#     def value(self):
-#         raise NotImplementedError("Empty node \"{}\" was never filled with data.".format(self.owner.name()))
-#
-#     def datatype(self):
-#         return None
