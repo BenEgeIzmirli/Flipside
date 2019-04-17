@@ -1,7 +1,7 @@
 from Flipside.Traversable import Traversable, TraversableList
 from Flipside.Data import Data
 from Flipside.Exceptions import *
-from Flipside.MagicMethods import LAZY_METHODS,CONSTRAINING_METHODS
+from Flipside.MagicMethods import *
 
 # This metaclass allows the Region class to provide base-case implementations
 # for any unimplemented magic-method operations. Lazy operations will not
@@ -13,7 +13,13 @@ class RegionMeta(type):
             attrs[attrname] = mcs.register_lazy_operation(attrname)
         for attrname in CONSTRAINING_METHODS:
             attrs[attrname] = mcs.register_constraining_operation(attrname)
+        if "flip" in attrs:
+            attrs["flip"] = mcs.process_flipfunction(attrs["flip"])
         return type.__new__(mcs,name,bases,attrs)
+
+    @classmethod
+    def process_flipfunction(mcs, flipfunc):
+        return flipfunc
 
     # wraps any lazy operations, as enumerated in Flipside.MagicMethods
     @classmethod
@@ -30,7 +36,8 @@ class RegionMeta(type):
                 return mcs.register_constraining_operation(funcname)(self,*args,**kwargs)
                 #raise Exception("Cannot perform the lazy operation {} on node {} - it has already been solidified.".format(funcname,self.full_name()))
             if not self.is_leaf():
-                raise Exception("Cannot perform the lazy operation {} on node {} - it is not a leaf node.".format(funcname,self.full_name()))
+                return mcs.register_constraining_operation(funcname)(self, *args, **kwargs)
+                #raise Exception("Cannot perform the lazy operation {} on node {} - it is not a leaf node.".format(funcname,self.full_name()))
             # We add a lazy operation to the "temp_lazy_ops" queue. The temporary
             # queue will be transferred over to the "lazy_ops" variable in __setitem__.
             # Here is why this is necessary:
@@ -57,7 +64,8 @@ class RegionMeta(type):
         # and do the operation immediately on the value returned.
         def do_now(self,*args,**kwargs):
             if not self.is_leaf():
-                raise Exception("Unable to perform non-lazy operation {} on node {} - it is not a leaf node.".format(funcname,self.full_name()))
+                return getattr(self.dataobj,funcname)(*args,**kwargs)
+                #raise Exception("Unable to perform non-lazy operation {} on node {} - it is not a leaf node.".format(funcname,self.full_name()))
             return getattr(self.value,funcname)(*args,**kwargs)
         return do_now
 
@@ -130,6 +138,7 @@ class Region(Traversable,metaclass=RegionMeta):
             # We use this raise_cyclical flag in order to prevent messy-looking
             # stack traces when a CyclicalDependencyError is detected.
             raise_cyclical = None
+            raise_empty = None
             try:
                 # if this is a leaf node, our Data object only contains the bytes
                 # specified by the data held by this node. querying self.value
@@ -148,8 +157,15 @@ class Region(Traversable,metaclass=RegionMeta):
                         self._dataobj.add(child.dataobj)
             except CyclicalDependencyError as e:
                 raise_cyclical = str(e)
+            except EmptyNodeError as e:
+                if str(e):
+                    raise_empty = str(e)
+                else:
+                    raise_empty = "Empty node {} was never assigned a value".format(self.full_name())
             if raise_cyclical:
                 raise CyclicalDependencyError(self.full_name() + " -> " + raise_cyclical)
+            if raise_empty:
+                raise EmptyNodeError(raise_empty)
             self.solidified = True
             self.being_solidified = False
         return self._dataobj
@@ -194,25 +210,57 @@ class Region(Traversable,metaclass=RegionMeta):
             # is True, then below we transfer the temp_lazy_ops operations to lazy_ops
             # for the asignee node, or self["a"] in this example.
             transfer_ops = False
+            operating_on_self = False
             if isinstance(value,Xref) and isinstance(value.region, Region) and value.region.integrated():
                 transfer_ops = True
+                oldnode = Traversable.__getitem__(self,identifier)
+                if oldnode.full_name() == value.region.full_name():
+                    operating_on_self = True
 
-            # Traversable.__setitem__ returns the new node if a new node was created,
-            # or the old node if the node was replaced. Either way, it returns what
-            # Traversable.__getitem__ would have returned right before __setitem__
-            # was called.
-            # This block checks that we did not try to modify a node that has already
-            # been solidified.
-            oldnode = Traversable.__setitem__(self, identifier, value)
-            if oldnode.solidified:
-                raise SolidificationError("Cannot modify the node at {} - it has already been solidified.".format(oldnode.full_name()))
+            if not operating_on_self:
+                # Traversable.__setitem__ returns the new node if a new node was created,
+                # or the old node if the node was replaced. Either way, it returns what
+                # Traversable.__getitem__ would have returned right before __setitem__
+                # was called.
+                # This block checks that we did not try to modify a node that has already
+                # been solidified.
+                oldnode = Traversable.__setitem__(self, identifier, value)
+                if oldnode.solidified:
+                    raise SolidificationError("Cannot modify the node at {} - it has already been solidified.".format(oldnode.full_name()))
+
 
             # Here we transfer the operations from the RHS of the assignment expression
             # to the node at the LHS of the assignment expression.
             if transfer_ops:
+                # This block of code is commented out because there is a more elegant
+                # solution that requires one more __getitem__ call, done above in the
+                # transfer_ops block of code. If that check is removed and this one is
+                # uncommented, then the language's syntax is made slightly smaller. If
+                # that one is kept and this one is commented, then the code is slightly
+                # faster, at the expense of some extra constraints on the syntax.
+                #
+                # # First, we need to confirm that the node pointed to by the RHS of the
+                # # expression (value.region) is not the same node as pointed to by the
+                # # LHS of the expression (oldnode). This prevents expressions like the
+                # # following:
+                # #    self["a"] = self["a"] + 5
+                # # The reason this is disallowed is because the assignment syntax is
+                # # intended for situations where the RHS *symbolically represents* the
+                # # LHS's value, and therefore the RHS will replace whatever is in the
+                # # LHS. In the case above, the value of the LHS is replaced by an Xref
+                # # pointing to itself, leading to infinite loops. For modifying existing
+                # # nodes, one should instead use operations that modify the node in place,
+                # # for instance __iadd__:
+                # #    self["a"] += 5
+                # if oldnode.full_name() == value.region.full_name():
+                #     raise CyclicalDependencyError("The value of {0} cannot depend on the value of {0}.".format(oldnode.full_name()))
+
                 # First, get the current node pointed to by the LHS of the assignment
-                newnode = Traversable.__getitem__(self, identifier)
-                # Then, fake-deepcopy the temp_lazy_ops into the lazy_ops of the new node
+                if operating_on_self:
+                    newnode = oldnode
+                else:
+                    newnode = Traversable.__getitem__(self, identifier)
+                # Then, fake-deepcopy the temp_lazy_ops into the lazy_ops of the new node.
                 newnode.lazy_ops = [(string,[e for e in tup],{k:v for k,v in dicty.items()}) for string,tup,dicty in value.region.temp_lazy_ops]
                 # Finally, zero out the temp_lazy_ops because the operations have already
                 # been consumed

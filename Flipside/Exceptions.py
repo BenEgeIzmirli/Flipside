@@ -7,3 +7,6 @@ class CyclicalDependencyError(Exception):
 
 class SolidificationError(Exception):
     pass
+
+class EmptyNodeError(Exception):
+    pass

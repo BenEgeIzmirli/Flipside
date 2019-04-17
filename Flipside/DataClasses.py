@@ -1,6 +1,6 @@
-from Flipside.Region import Region
-from Flipside.Exceptions import CyclicalDependencyError
-from Flipside.MagicMethods import LAZY_METHODS,CONSTRAINING_METHODS
+from Flipside.Region import Region, Xref
+from Flipside.Exceptions import CyclicalDependencyError, EmptyNodeError
+from Flipside.MagicMethods import *
 from random import betavariate
 import numpy as np
 
@@ -38,9 +38,11 @@ import numpy as np
 class DataClassMeta(type):
     def __new__(mcs, name, bases, attrs):
         for attrname in LAZY_METHODS:
-            attrs[attrname] = mcs.register_lazy_operation(attrname)
+            if attrname not in attrs:
+                attrs[attrname] = mcs.register_lazy_operation(attrname)
         for attrname in CONSTRAINING_METHODS:
-            attrs[attrname] = mcs.register_constraining_operation(attrname)
+            if attrname not in attrs:
+                attrs[attrname] = mcs.register_constraining_operation(attrname)
         return type.__new__(mcs,name,bases,attrs)
 
     @classmethod
@@ -208,7 +210,7 @@ class DataClass:
                 if not dep.solidified:
                     if isinstance(dep, DataClass):
                         setattr(self, depname, dep.value)
-                    else:  # must be a Region object here
+                    else:  # must be a Region or Xref object here
                         if dep.is_leaf():
                             setattr(self, depname, dep.data.value)
                         else:
@@ -224,6 +226,7 @@ class DataClass:
         self.being_solidified = False
         for opname,args,kwargs in self.ops:
             args = [arg.__get__(self) if isinstance(arg,property) else arg for arg in args]
+            print("doing op {} {} {}".format(opname,args,kwargs))
             self._value = getattr(self._value,opname)(*args,**kwargs)
         return self._value
     def _delvalue(self):
@@ -272,33 +275,6 @@ class _Int(DataClass):
 
     def _randint(self, lower, upper):
         return int(betavariate(*self._beta_coefficients()) * (upper - lower + 1)) + lower
-
-    def _newinstance(self,bitnum=None,lower=None,upper=None):
-        bitnum = self._bitnum if bitnum == None else bitnum
-        lower = self._lower if lower == None else lower
-        upper = self._upper if upper == None else upper
-        ret = self.__class__(bitnum,lower=lower,upper=upper,strict=self.strict,lean=self.lean,extremophilia=self.extremophilia)
-        ret.ops = [[e for e in op] for op in self.ops]
-        return ret
-
-    def __abs__(self):
-        # If it's already been solidified, we can shortcut the generic bounds-modifying
-        # logic below. If the operation was applied to the containing Region instance
-        # instead of directly to the DataClass, i.e. self["ayy"] = abs(self["lmao"]),
-        # then this path will be taken because the DataClass will be solidified before
-        # the lazy operations are applied to its result.
-        if self._value != None:
-            # At this point, we can just use self._value, because we know that the abs()
-            # operation has already been applied to the object (since apparently its
-            # .value attribute has been queried, which will apply any
-            return self._newinstance(self.bitnum,self._value,self._value)
-        # At this point, we know that the DataClass has not been solidified yet, so
-        # it has been modified through something like self["ayy"] = abs(SInt(8)). We
-        # also need to retain the laziness, ensuring that the abs() operation does not
-        # accidentally solidify this node or its dependencies, unless it has to.
-        ret = self._newinstance()
-        ret.ops.append(("__abs__",[],{}))
-        return ret
 
 # Usage:
 #
@@ -369,13 +345,39 @@ class String(DataClass):
     def new_value(self):
         if self.strict == 1.0:
             return bytes(self.s,self.encoding)
-        s = bytearray(self.s,self.encoding)
+        if isinstance(self.s,str):
+            s = bytearray(self.s,self.encoding)
+        elif isinstance(self.s,bytes):
+            s = bytearray(self.s)
         indices = np.arange(len(s))
         np.random.shuffle(indices)
         newvals = np.random.randint(0,256,int(len(s)*(-(self.strict-1))/2))
         for i in range(len(newvals)):
             s[indices[i]] = newvals[i]
         return bytes(s)
+
+class Empty(DataClass):
+    def __new__(self):
+        return DataClass.__new__(self)
+    def __init__(self):
+        DataClass.__init__(self)
+    def validate(self):
+        raise EmptyNodeError()
+    def new_value(self):
+        raise EmptyNodeError()
+
+class RandomString(String):
+    def __new__(cls,length,charset=None,strict=1.0,encoding='ascii'):
+        return DataClass.__new__(cls,length=length)
+    def __init__(self,length,charset=None,strict=1.0,encoding='ascii'):
+        if charset == None:
+            # todo: choose encoding-specific generic charset
+            charset = [i for i in range(256)]
+        DataClass.__init__(self,charset=charset,strict=strict,encoding=encoding)
+
+    def validate(self):
+        assert type(self.length) == int
+        self.s = bytearray(np.random.choice(self.charset,self.length))
 
 def Choose(*items,weights=None):
     if weights == None:

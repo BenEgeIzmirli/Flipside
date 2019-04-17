@@ -104,3 +104,13 @@ class TestRegion(TestCase):
         reg = MyRegion()
         reg._flip()
         self.assertEqual(reg.dataobj.tobytes(),b'\x07\x08')
+
+    # def test_iops(self):
+    #     class MyRegion(Region):
+    #         def flip(self):
+    #             self["a"] = UInt(8,5)
+    #             self["a"] += 2
+    #             self["a"] %= 5
+    #     reg = MyRegion()
+    #     reg._flip()
+    #     self.assertEqual(reg.dataobj.tobytes(),b'\x02')

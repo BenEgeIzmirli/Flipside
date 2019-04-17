@@ -149,8 +149,97 @@ magic_methods = {
     "__xor__" : False
 }
 
-CONSTRAINING_METHODS = list(dict(filter(lambda tup:tup[1] , magic_methods.items())).keys())
-LAZY_METHODS = list(dict(filter(lambda tup:tup[1]==False , magic_methods.items())).keys())
+# TODO: remove all constraining methods, and make the DataClass API specify a constraining
+# TODO: method, i.e. int() or str(). It's unclear why, but
+
+CONSTRAINING_METHODS = [
+    "__bool__",              # if region:
+    "__contains__",          # if region in ... :
+    "__eq__",                # if region == ... :
+    "__ge__",
+    "__gt__",
+    "__index__",             # for i in range(region):
+    "__le__",
+    "__lt__",
+    "__ne__"
+]
+LAZY_METHODS = [
+    "__abs__",
+    "__add__",
+    "__and__",
+    "__bytes__",
+    "__ceil__",
+    "__complex__",
+    "__divmod__",
+    "__float__",
+    "__floor__",
+    "__floordiv__",
+    "__iadd__",
+    "__iand__",
+    "__ifloordiv__",
+    "__ilshift__",
+    "__imatmul__",
+    "__imod__",
+    "__imul__",
+    "__int__",
+    "__invert__",
+    "__ior__",
+    "__ipow__",
+    "__irshift__",
+    "__isub__",
+    "__itruediv__",
+    "__ixor__",
+    "__len__",
+    "__lshift__",
+    "__matmul__",
+    "__mod__",
+    "__mul__",
+    "__neg__",
+    "__or__",
+    "__pos__",
+    "__pow__",
+    "__radd__",
+    "__rand__",
+    "__rdivmod__",
+    "__rfloordiv__",
+    "__rlshift__",
+    "__rmatmul__",
+    "__rmod__",
+    "__rmul__",
+    "__ror__",
+    "__round__",
+    "__rpow__",
+    "__rrshift__",
+    "__rshift__",
+    "__rsub__",
+    "__rtruediv__",
+    "__rxor__",
+    "__sub__",
+    "__truediv__",
+    "__trunc__",
+    "__xor__",
+]
+
+IOPS_TO_OPS = {
+    "__iadd__" : "__add__",
+    "__isub__" : "__sub__",
+    "__imul__" : "__mul__",
+    "__imatmul__" : "__matmul__",
+    "__itruediv__" : "__truediv__",
+    "__ifloordiv__" : "__floordiv__",
+    "__imod__" : "__mod__",
+    "__ipow__" : "__pow__",
+    "__ilshift__" : "__lshift__",
+    "__irshift__" : "__rshift__",
+    "__iand__" : "__and__",
+    "__ixor__" : "__xor__",
+    "__ior__" : "__or__"
+}
+
+OPS_TO_IOPS = {v:k for k,v in IOPS_TO_OPS.items()}
+
+def Len(thing):
+    return thing.__len__()
 
 
 
