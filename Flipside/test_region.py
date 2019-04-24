@@ -1,5 +1,6 @@
 from unittest import TestCase
 from Flipside.DataClasses import *
+from random import randint
 
 class TestRegion(TestCase):
     def test_basic(self):
@@ -104,6 +105,32 @@ class TestRegion(TestCase):
         reg = MyRegion()
         reg._flip()
         self.assertEqual(reg.dataobj.tobytes(),b'\x07\x08')
+
+    def test_len(self):
+        class MyRegion(Region):
+            def flip(self):
+                self["length"] = UInt(8,Len(self["data"]))
+                self["data"] = String("")
+                while randint(0,5):
+                    self["data"] = self["data"] + b"e"
+        reg = MyRegion()
+        reg._flip()
+
+        b = reg.dataobj.tobytes()
+        self.assertEqual(len(b),int(b[0]+1))
+
+    def test_modify_after_solidify(self):
+        class MyRegion(Region):
+            def flip(self):
+                self["a"] = MySubRegion()
+                self["a"].dataobj
+                self["a/b"] = UInt(8,5)
+        class MySubRegion(Region):
+            def flip(self):
+                self["b"] = UInt(8,3)
+        reg = MyRegion()
+        reg._flip()
+        self.assertEqual(reg.dataobj.tobytes(),b'\x05')
 
     # def test_iops(self):
     #     class MyRegion(Region):

@@ -65,6 +65,8 @@ class DataClassMeta(type):
                 # DataClass objects disposable.
                 if isinstance(arg,DataClass):
                     arg = arg.deepcopy()
+                if isinstance(arg,Xref):
+                    arg = arg.region
                 if isinstance(arg,Region) or isinstance(arg,DataClass):
                     depname = "_{}".format(len(self.dependencies))
                     setattr(self,depname,arg)
@@ -94,7 +96,9 @@ class DataClassMeta(type):
             return getattr(self.value,funcname)(*args,**kwargs)
         return do_now
 
-class DataClass:
+class DataClass(metaclass=DataClassMeta):
+    argspec = []
+
     # Any parameters passed to DataClass's __new__ method will be applied as
     # lazy values, meaning that their value will not be queried until
     # absolutely necessary. For instance, if the kwargs passed to __new__ are
@@ -104,9 +108,26 @@ class DataClass:
     # integers - there is no need to do messy "if isinstance(self.b,DataClass)"
     # type logic in validate() and new_value() because it is all done
     # automatically in the DataClass interface.
-    def __new__(cls,**kwargs):
+    def __new__(cls,*args,**kwargs):
         if hasattr(cls,"parent_class"):
             cls = cls.parent_class
+
+        all_kwargs = {}
+        display_args = []
+        display_kwargs = {}
+        default_kwargs = []
+
+        for i in range(len(cls.argspec)):
+            argname,argdefault = cls.argspec[i]
+            if i < len(args):
+                all_kwargs[argname] = args[i]
+                display_args.append(args[i])
+            elif argname in kwargs:
+                all_kwargs[argname] = kwargs[argname]
+                display_kwargs[argname] = kwargs[argname]
+            else:
+                all_kwargs[argname] = argdefault
+                default_kwargs.append(argname)
 
         # # To populate all explicitly defined attributes in our class and all
         # # of its parent classes, we reverse-walk its Method Resolution Order.
@@ -121,27 +142,53 @@ class DataClass:
 
         name = cls.__name__+"_"
         bases = cls.__mro__
-        attrs = dict(cls.__dict__)
-        attrs["parent_class"] = cls
-        attrs["lazy_kwargs"] = kwargs
-        attrs["dependencies"] = []
-        for key,value in kwargs.items():
+        orig_attrs = dict(cls.__dict__)
+        new_attrs = {}
+        new_attrs["parent_class"] = cls
+        new_attrs["original_args"] = args
+        new_attrs["original_kwargs"] = kwargs
+        new_attrs["all_kwargs"] = all_kwargs
+        new_attrs["display_args"] = display_args
+        new_attrs["display_kwargs"] = display_kwargs
+        new_attrs["dependencies"] = []
+
+        for key,value in all_kwargs.items():
+            if key in default_kwargs:
+                new_attrs[key] = value
+                continue
+            if not isinstance(value,DataClass) and not isinstance(value,Region):
+                new_attrs[key] = value
+                continue
             _key = "_"+key
-            if isinstance(value,DataClass) or isinstance(value,Region):
-                attrs[_key] = value
-                attrs["dependencies"].append(_key)
-            else:
-                attrs[_key] = value
+            new_attrs[_key] = value
+            new_attrs["dependencies"].append(_key)
             def give_getter(k):
                 return lambda self: self._getkwarg(k)
             def give_setter(k):
                 return lambda self,newval: setattr(self,k,newval)
-            attrs[key] = property(fget=give_getter(_key),fset=give_setter(_key))
-        # for key,value in attrs.items():
-        #     print("{}  :  {}".format(key,value))
-        return object.__new__(DataClassMeta(name,bases,attrs))
+            new_attrs[key] = property(fget=give_getter(_key),fset=give_setter(_key))
 
-    def __init__(self,**kwargs):
+        # return object.__new__(DataClassMeta(name, bases, {**orig_attrs,**new_attrs}))
+
+        # I figured, maybe subclassing the original class for every DataClass instance
+        # would be costly. It turns out, this solution below is actually a little bit
+        # slower than just subclassing the original class every time!
+        if len(new_attrs["dependencies"]):
+            return object.__new__(DataClassMeta(name,bases,{**orig_attrs,**new_attrs}))
+        ret = object.__new__(cls)
+        ret._temp_attrs = new_attrs
+        return ret
+
+    def __init__(self,*args,**kwargs):
+        # This is part of the "don't subclass for every instance" approach at the end
+        # of the __new__ method above.
+        if hasattr(self,"initialized"):
+            return
+        self.initialized = True
+        if hasattr(self,"_temp_attrs"):
+            for key,value in self._temp_attrs.items():
+                setattr(self,key,value)
+
         # holds a lazily-computed concrete value
         self._value = None
 
@@ -159,16 +206,10 @@ class DataClass:
 
         self.ops = []
 
-        self.instance_kwargs = kwargs
-        self.kwargs = {**self.lazy_kwargs, **kwargs}
-
-        for key,value in kwargs.items():
-            setattr(self,key,value)
-
     # The deepcopy implementation is discussed in the comments above the
     # DataClassMeta implementation.
     def deepcopy(self):
-        ret = self.parent_class(**self.kwargs)
+        ret = self.parent_class(*self.original_args,**self.original_kwargs)
         ret._value = self._value
         ret.solidified = self.solidified
         ret.being_solidified = self.being_solidified
@@ -212,7 +253,7 @@ class DataClass:
                         setattr(self, depname, dep.value)
                     else:  # must be a Region or Xref object here
                         if dep.is_leaf():
-                            setattr(self, depname, dep.data.value)
+                            setattr(self, depname, dep.value)
                         else:
                             setattr(self, depname, dep.dataobj)
         except CyclicalDependencyError as e:
@@ -220,13 +261,11 @@ class DataClass:
         if self.original is not None:
             self._value = self.original.value
         else:
-            self.validate()
             self._value = self.new_value()
         self.solidified = True
         self.being_solidified = False
         for opname,args,kwargs in self.ops:
             args = [arg.__get__(self) if isinstance(arg,property) else arg for arg in args]
-            print("doing op {} {} {}".format(opname,args,kwargs))
             self._value = getattr(self._value,opname)(*args,**kwargs)
         return self._value
     def _delvalue(self):
@@ -234,12 +273,15 @@ class DataClass:
     value = property(fget=_getvalue,fdel=_delvalue)
 
     def __repr__(self):
-        args = ",".join(["{}={}".format(key,value) for key,value in self.kwargs.items()])
-        ret = "{}({})".format(self.__class__.__name__,args)
+        args = [arg if not isinstance(arg,Region) else "Region [{}]".format(arg.full_name()) for arg in self.display_args]
+        kwargs = {k:(v if not isinstance(v, Region) else "Region [{}]".format(v.full_name())) for k,v in self.display_kwargs.items()}
+        argstring = ",".join(["{}".format(value) for value in args])
+        kwargstring = ",".join(["{}={}".format(key,value) for key,value in kwargs.items()])
+        ret = "{}({})".format(self.__class__.__name__.rstrip("_"),",".join(list(filter(None,[argstring,kwargstring]))))
         if self._value != None:
             if hasattr(self._value,"__iter__"):
                 if len(self._value) > 10:
-                    ret += " [{}]".format(self._value[:8]+"...")
+                    ret += " [{}...]".format(self._value[:8])
                 else:
                     ret += " [{}]".format(self._value)
             else:
@@ -255,15 +297,16 @@ class DataClass:
 class MAXVAL:
     pass
 
+# TODO: make _Int documentation with visuals for strict, lean, etc (also tests)
 class _Int(DataClass):
-    def __new__(cls, bitnum=None, lower=None, upper=None, strict=1.0, lean=0., extremophilia=1.):
-        if bitnum == None:
-            raise Exception("Can't have a symbolic integer with no bitnum.")
-        # Any kwargs passed to DataClass.__new__ are saved as lazily evaluated class attributes
-        return DataClass.__new__(cls, bitnum=bitnum, lower=lower, upper=upper)
-    def __init__(self, bitnum=None, lower=None, upper=None, strict=1.0, lean=0., extremophilia=1.):
-        # Any kwargs passed to DataClass.__init__ are saved as instance variables
-        DataClass.__init__(self, strict=strict, lean=lean, extremophilia=extremophilia)
+    argspec = [
+        ("bitnum" , None),
+        ("lower" , None),
+        ("upper" , None),
+        ("strict" , 1.0),
+        ("lean" , 0.0),
+        ("extremophilia" , 1.0)
+    ]
 
     def _beta_coefficients(self):
         a = b = 1. - np.arctan(self.extremophilia) / (np.pi / 2)
@@ -299,12 +342,17 @@ class UInt(_Int):
                 if self.upper is MAXVAL:
                     self.upper = 2 ** self.bitnum - 1
 
-        assert type(self.lower) == type(self.upper) == int
-        assert self.lower <= self.upper
-        assert self.lower >= 0
-        assert 2 ** self.bitnum > self.upper
+        if not (type(self.lower) == type(self.upper) == int):
+            raise Exception("The lower and upper bounds must either be ints, or DataClass objects that solidify to int values.")
+        if not self.lower <= self.upper:
+            raise Exception("The lower bound must be smaller than the upper bound.")
+        if not self.lower >= 0:
+            raise Exception("The lower bound of a UInt object must be positive. To represent negative numbers, use SInt.")
+        if not 2 ** self.bitnum > self.upper:
+            raise Exception("Unable to reperesent the number {} with {} bits.".format(self.upper,self.bitnum))
 
     def new_value(self):
+        self.validate()
         bitnum = self.bitnum
         lower = self.lower
         upper = self.upper
@@ -329,55 +377,80 @@ class UInt(_Int):
             return self._randint(upper+1,2**bitnum-1)
         return self._randint(lower,upper)
 
-class String(DataClass):
-    MLparamdict = {
-        "strict" : (-1.0,1.0)
-        # TODO: add parameter for encodings (see "codecs" library)
-    }
-    def __new__(self,s,strict=1.0,encoding='ascii'):
-        return DataClass.__new__(self,s=s)
-    def __init__(self,s,strict=1.0,encoding='ascii'):
-        DataClass.__init__(self,strict=strict,encoding=encoding)
-
-    def validate(self):
-        assert type(self.s) in [str,bytearray,bytes]
+class Len(DataClass):
+    argspec = [
+        ("thing" , None),
+        ("strict" , 1.0),
+        ("lean" , 0.0),
+        ("extremophilia" , 1.0)
+    ]
 
     def new_value(self):
+        # TODO: fuzz the Len value
+        return len(self.thing)
+
+class Bytes(DataClass):
+    argspec = [
+        ("b" , None),
+        ("strict" , 1.0)
+    ]
+
+    def new_value(self):
+        if not isinstance(self.b,bytes):
+            if not isinstance(self.b,bytearray):
+                raise Exception("Bytes object requires either a bytes or a bytearray object.")
+            self.b = bytes(self.b)
+
         if self.strict == 1.0:
-            return bytes(self.s,self.encoding)
-        if isinstance(self.s,str):
-            s = bytearray(self.s,self.encoding)
-        elif isinstance(self.s,bytes):
-            s = bytearray(self.s)
-        indices = np.arange(len(s))
+            return self.b
+        b = bytearray(self.b)
+        indices = np.arange(len(b))
         np.random.shuffle(indices)
-        newvals = np.random.randint(0,256,int(len(s)*(-(self.strict-1))/2))
+        newvals = np.random.randint(0,256,int(len(b)*(-(self.strict-1))/2))
         for i in range(len(newvals)):
-            s[indices[i]] = newvals[i]
-        return bytes(s)
+            b[indices[i]] = newvals[i]
+        return bytes(b)
+
+class String(Bytes):
+    argspec = [
+        ("s" , None),
+        ("strict" , 1.0),
+        ("encoding" , "ascii")
+    ]
+
+    def new_value(self):
+        if isinstance(self.s,str):
+            self.b = bytes(self.s,self.encoding)
+        else:
+            self.b = self.s
+        return Bytes.new_value(self)
+
+class RandomString(Bytes):
+    argspec = [
+        ("length" , None),
+        ("charset" , [i for i in range(256)]),
+        ("strict" , 1.0),
+        ("encoding" , "ascii")
+    ]
+
+    def new_value(self):
+        if not isinstance(self.length,int):
+            raise Exception("Length of a RandomString object must be an int or int-representing DataClass instance.")
+        self.b = bytes(list(np.random.choice(self.charset,self.length)))
+        return Bytes.new_value(self)
+
+
+class RandomAscii(RandomString):
+    argspec = [
+        ("length" , None),
+        ("charset" , [i for i in range(0x20,0x7d)]),
+        ("strict" , 1.0),
+        ("encoding" , "ascii")
+    ]
 
 class Empty(DataClass):
-    def __new__(self):
-        return DataClass.__new__(self)
-    def __init__(self):
-        DataClass.__init__(self)
-    def validate(self):
-        raise EmptyNodeError()
     def new_value(self):
         raise EmptyNodeError()
-
-class RandomString(String):
-    def __new__(cls,length,charset=None,strict=1.0,encoding='ascii'):
-        return DataClass.__new__(cls,length=length)
-    def __init__(self,length,charset=None,strict=1.0,encoding='ascii'):
-        if charset == None:
-            # todo: choose encoding-specific generic charset
-            charset = [i for i in range(256)]
-        DataClass.__init__(self,charset=charset,strict=strict,encoding=encoding)
-
-    def validate(self):
-        assert type(self.length) == int
-        self.s = bytearray(np.random.choice(self.charset,self.length))
 
 def Choose(*items,weights=None):
     if weights == None:

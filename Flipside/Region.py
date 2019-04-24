@@ -13,13 +13,13 @@ class RegionMeta(type):
             attrs[attrname] = mcs.register_lazy_operation(attrname)
         for attrname in CONSTRAINING_METHODS:
             attrs[attrname] = mcs.register_constraining_operation(attrname)
-        if "flip" in attrs:
-            attrs["flip"] = mcs.process_flipfunction(attrs["flip"])
+        # if "flip" in attrs:
+        #     attrs["flip"] = mcs.process_flipfunction(attrs["flip"])
         return type.__new__(mcs,name,bases,attrs)
 
-    @classmethod
-    def process_flipfunction(mcs, flipfunc):
-        return flipfunc
+    # @classmethod
+    # def process_flipfunction(mcs, flipfunc):
+    #     return flipfunc
 
     # wraps any lazy operations, as enumerated in Flipside.MagicMethods
     @classmethod
@@ -104,7 +104,8 @@ class Region(Traversable,metaclass=RegionMeta):
         # set to True once a concrete value has been assigned to this node
         self.solidified = False
 
-        self.flipped = False
+        self.do_not_flip = False
+        self.do_not_jitflip = False
 
         # set to True if it has started to solidify, but has not finished. This
         # allows the detection of cyclical dependency loops.
@@ -127,6 +128,7 @@ class Region(Traversable,metaclass=RegionMeta):
     # node.
     def _getdataobj(self):
         if not self.solidified:
+            self._jitflip()
             # Every node that is being solidified has its being_solidified flag
             # marked. If the recursion comes across a node that is being_solidified,
             # it indicates that the node was a dependency of itself, or that it
@@ -148,13 +150,23 @@ class Region(Traversable,metaclass=RegionMeta):
                 if self.is_leaf():
                     if self.phantom:
                         raise UnresolvedDependencyError("The value of the node at {} cannot be resolved - it was never assigned a value.".format(self.full_name()))
-                    self._dataobj.add(self.value)
+                    try:
+                        self._dataobj.add(self.value)
+                    except FailedNode:
+                        raise
+                    except Exception as e:
+                        raise FailedNode(self.full_name()) from e
                 else:
                     # If we are not in a leaf node, then add the data objects of each
                     # of the children in the order that they were specified in the
                     # structure definition.
                     for child in self.children(ordered=True):
-                        self._dataobj.add(child.dataobj)
+                        try:
+                            self._dataobj.add(child.dataobj)
+                        except FailedNode:
+                            raise
+                        except Exception as e:
+                            raise FailedNode(self.full_name()) from e
             except CyclicalDependencyError as e:
                 raise_cyclical = str(e)
             except EmptyNodeError as e:
@@ -196,6 +208,18 @@ class Region(Traversable,metaclass=RegionMeta):
         return ret
     value = property(fget=_getvalue)
 
+    @staticmethod
+    def _transfer_lazy_ops(from_region, to_region, extend=False):
+        # Fake-deepcopy the temp_lazy_ops into the lazy_ops of the new node.
+        new_ops = [(string,[e for e in tup],{k:v for k,v in dicty.items()}) for string,tup,dicty in from_region.temp_lazy_ops]
+        if extend:
+            to_region.lazy_ops.extend(new_ops)
+        else:
+            to_region.lazy_ops = new_ops
+        # Finally, zero out the temp_lazy_ops because the operations have already
+        # been consumed
+        from_region.temp_lazy_ops = []
+
     def __setitem__(self, identifier, value):
         # This performs the Traversable.__setitem__ call, with an error check and
         # lazy operation transferring functionality.
@@ -224,9 +248,16 @@ class Region(Traversable,metaclass=RegionMeta):
                 # was called.
                 # This block checks that we did not try to modify a node that has already
                 # been solidified.
-                oldnode = Traversable.__setitem__(self, identifier, value)
+                try:
+                    oldnode = Traversable.__setitem__(self, identifier, value)
+                except IndexError as e:
+                    raise FailedNode(self.full_name()) from e
                 if oldnode.solidified:
-                    raise SolidificationError("Cannot modify the node at {} - it has already been solidified.".format(oldnode.full_name()))
+                    #raise SolidificationError("Cannot modify the node at {} - it has already been solidified.".format(oldnode.full_name()))
+                    node = oldnode
+                    while node is not None:
+                        node.solidified = False
+                        node = node.parent
 
 
             # Here we transfer the operations from the RHS of the assignment expression
@@ -260,11 +291,7 @@ class Region(Traversable,metaclass=RegionMeta):
                     newnode = oldnode
                 else:
                     newnode = Traversable.__getitem__(self, identifier)
-                # Then, fake-deepcopy the temp_lazy_ops into the lazy_ops of the new node.
-                newnode.lazy_ops = [(string,[e for e in tup],{k:v for k,v in dicty.items()}) for string,tup,dicty in value.region.temp_lazy_ops]
-                # Finally, zero out the temp_lazy_ops because the operations have already
-                # been consumed
-                value.region.temp_lazy_ops = []
+                self._transfer_lazy_ops(value.region,newnode,True)
 
             return oldnode
 
@@ -283,7 +310,7 @@ class Region(Traversable,metaclass=RegionMeta):
         # if value is a DataClass or Xref object instance, we're good to go
         # NOTE: we can't do isinstance(value,DataClass) because of the BULLSHIT import system
         # in Python - this results in a circular dependency error.
-        if "DataClass" in [cls.__name__ for cls in type(value).__bases__]:#isinstance(value, DataClass):
+        if "DataClass" in [cls.__name__ for cls in type(value).__mro__]:#isinstance(value, DataClass):
             # This will store the DataClass object in the appropriate Region's .data attribute.
             return traversable_setitem(identifier, value)
 
@@ -353,6 +380,31 @@ class Region(Traversable,metaclass=RegionMeta):
 
         return ret
 
+    def solidify(self):
+        return self.dataobj
+
+    def disable_flipfunction(self):
+        self.do_not_flip = True
+        for child in self.children(ordered=False):
+            if child.__class__ == self.__class__:
+                child.disable_flipfunction()
+
     def _flip(self):
+        if self.do_not_flip:
+            return
         if "flip" in self.__class__.__dict__:
             self.flip(*self.flip_args,**self.flip_kwargs)
+        self.disable_flipfunction()
+
+    def disable_jitflipfunction(self):
+        self.do_not_jitflip = True
+        for child in self.children(ordered=False):
+            if child.__class__ == self.__class__:
+                child.disable_jitflipfunction()
+
+    def _jitflip(self):
+        if self.do_not_jitflip:
+            return
+        if "jitflip" in self.__class__.__dict__:
+            self.jitflip()
+        self.disable_jitflipfunction()

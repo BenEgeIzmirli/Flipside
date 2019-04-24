@@ -238,8 +238,14 @@ IOPS_TO_OPS = {
 
 OPS_TO_IOPS = {v:k for k,v in IOPS_TO_OPS.items()}
 
-def Len(thing):
-    return thing.__len__()
+# # Len will need to be a DataClass instance...
+# def Len(thing):
+#     print("in Len")
+#     print(thing.lazy_ops)
+#     ret = thing.__len__()
+#     ret._transfer_lazy_ops(ret,ret,True)
+#     print(thing.lazy_ops)
+#     return ret
 
 
 

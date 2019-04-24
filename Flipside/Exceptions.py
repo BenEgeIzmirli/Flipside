@@ -10,3 +10,6 @@ class SolidificationError(Exception):
 
 class EmptyNodeError(Exception):
     pass
+
+class FailedNode(Exception):
+    pass

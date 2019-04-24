@@ -21,7 +21,7 @@ class Data(bitarray):
         elif isinstance(num, Data):
             self += num
         #elif isinstance(num, Flipside.DataClass): # can't import DataClass because of cyclical dependencies :/
-        elif "DataClass" in [cls.__name__ for cls in type(num).__bases__]:
+        elif "DataClass" in [cls.__name__ for cls in type(num).__mro__]:
             val = num.value
             if type(val) == int:
                 self.extend(format(val, "0{}b".format(num.bitnum)))
@@ -68,7 +68,7 @@ class Data(bitarray):
         s = " " * (len(prologue.format(0)) + 3)
         for i in range(16):
             s += "{:x}  ".format(i)
-        s += "\n"
+        s += "\n\n"
 
         def linefmt(num_bytes_on_line=16):
             ret = " {}  "
@@ -90,3 +90,6 @@ class Data(bitarray):
 
     def byte_aligned(self):
         return len(self) // 8 == 0
+
+    def __len__(self):
+        return super().__len__()//8

@@ -124,12 +124,20 @@ class Traversable(defaultdict):
                 raise Exception("Trying to define or access children of a leaf node: {}".format(identifier))
             newtoken = Token(tokenstr)
             nodelist = super(defaultdict,node).__getitem__(newtoken.tag)
-            newnode = nodelist[newtoken.index]
+            indexerror = None
+            try:
+                newnode = nodelist[newtoken.index]
+            except IndexError:
+                indexerror = "Failed to find or create node {}:{}".format(newtoken.tag,newtoken.index)
+            if indexerror:
+                raise IndexError(indexerror)
             if newnode.parent is None:
                 newnode.parent = node
             node = newnode
             if newtoken.is_indeterminate():
                 newtoken.index = max(nodelist.keys())
+            if newtoken.index < 0:
+                newtoken.index = list(sorted(nodelist.keys()))[newtoken.index]
             node.token = newtoken
         return node
 
@@ -190,9 +198,6 @@ class Traversable(defaultdict):
                 ret.append(trav)
             ret.extend(trav.traverse(ordered))
         return ret
-
-    def __setattr__(self,*args,**kwargs):
-        return super().__setattr__(*args,**kwargs)
 
     def __hash__(self):
         return hash(self.full_name())
