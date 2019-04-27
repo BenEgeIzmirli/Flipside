@@ -10,9 +10,11 @@ from Flipside.MagicMethods import *
 class RegionMeta(type):
     def __new__(mcs, name, bases, attrs):
         for attrname in LAZY_METHODS:
-            attrs[attrname] = mcs.register_lazy_operation(attrname)
+            if attrname not in attrs:
+                attrs[attrname] = mcs.register_lazy_operation(attrname)
         for attrname in CONSTRAINING_METHODS:
-            attrs[attrname] = mcs.register_constraining_operation(attrname)
+            if attrname not in attrs:
+                attrs[attrname] = mcs.register_constraining_operation(attrname)
         # if "flip" in attrs:
         #     attrs["flip"] = mcs.process_flipfunction(attrs["flip"])
         return type.__new__(mcs,name,bases,attrs)
@@ -52,8 +54,7 @@ class RegionMeta(type):
             # Region is assigned into another node, at that point we carry over the
             # temp_lazy_ops to the recipient node's lazy_ops.
             self.temp_lazy_ops.append((funcname,args,kwargs))
-            # todo: cast plain int or str arguments into DataClass objects, to provide
-            # todo: visibility to the fuzzing harness.
+            # todo: cast plain int or str arguments into DataClass objects, to provide visibility to the fuzzing harness.
             return self
         return lazy_do
 
@@ -195,17 +196,15 @@ class Region(Traversable,metaclass=RegionMeta):
         # If we are holding an Xref chain, recurse into it to get the DataClass
         # object at the end of the chain, with all the lazy operations along the
         # way applied to it.
-        ret = self.data.region.value if isinstance(self.data,Xref) else self.data
-        if len(self.lazy_ops):
-            for (op,args,kwargs) in self.lazy_ops:
-                # For each registered lazy operation, call the operation op (for
-                # instance, "__add__") on the DataClass. This will return a
-                # deepcopy()'d version of the DataClass. See the DataClass
-                # documentation for a description of the implementation of
-                # deepcopy for DataClass objects.
-                ret = getattr(ret,op)(*args,**kwargs)
-            self._value = ret
-        return ret
+        self._value = self.data.region.value if isinstance(self.data,Xref) else self.data
+        for (op,args,kwargs) in self.lazy_ops:
+            # For each registered lazy operation, call the operation op (for
+            # instance, "__add__") on the DataClass. This will return a
+            # deepcopy()'d version of the DataClass. See the DataClass
+            # documentation for a description of the implementation of
+            # deepcopy for DataClass objects.
+            self._value = getattr(self._value,op)(*args,**kwargs)
+        return self._value
     value = property(fget=_getvalue)
 
     @staticmethod
@@ -312,7 +311,13 @@ class Region(Traversable,metaclass=RegionMeta):
         # in Python - this results in a circular dependency error.
         if "DataClass" in [cls.__name__ for cls in type(value).__mro__]:#isinstance(value, DataClass):
             # This will store the DataClass object in the appropriate Region's .data attribute.
-            return traversable_setitem(identifier, value)
+            node = traversable_setitem(identifier, value)
+
+            # We just replaced the .data attribute of this node, so any previously computed
+            # values need to be gotten rid of. Fixing the "solidified" attribute takes place in
+            # traversable_setitem.
+            node._value = node._dataobj = None
+            return node
 
         # In this case, we are dealing with a Region node that has already been incorporated into the
         # tree earlier. Therefore, we are apparently attempting to link the value of this node to the
@@ -389,6 +394,8 @@ class Region(Traversable,metaclass=RegionMeta):
             if child.__class__ == self.__class__:
                 child.disable_flipfunction()
 
+    # Child nodes are by default the same class as the parent. However, we don't want those
+    # child nodes flipping, because their goal is just to store data, not to flip.
     def _flip(self):
         if self.do_not_flip:
             return
@@ -396,6 +403,9 @@ class Region(Traversable,metaclass=RegionMeta):
             self.flip(*self.flip_args,**self.flip_kwargs)
         self.disable_flipfunction()
 
+    # Child nodes are by default the same class as the parent. However, jitflipping them
+    # is problematic, because we don't want every jitflip function to apply both to the
+    # node itself and all of its children.
     def disable_jitflipfunction(self):
         self.do_not_jitflip = True
         for child in self.children(ordered=False):
@@ -408,3 +418,6 @@ class Region(Traversable,metaclass=RegionMeta):
         if "jitflip" in self.__class__.__dict__:
             self.jitflip()
         self.disable_jitflipfunction()
+
+    def __repr__(self):
+        return generate_opstring(super().__repr__(),[*self.lazy_ops,*self.temp_lazy_ops])

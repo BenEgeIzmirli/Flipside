@@ -144,7 +144,6 @@ magic_methods = {
     "__sub__" : False,
     "__subclasscheck__" : None,
     "__truediv__" : False,
-    "__trunc__" : False,
     "__weakref__" : None,
     "__xor__" : False
 }
@@ -216,10 +215,72 @@ LAZY_METHODS = [
     "__rxor__",
     "__sub__",
     "__truediv__",
-    "__trunc__",
     "__xor__",
 ]
 
+# https://docs.python.org/3/reference/expressions.html#operator-precedence
+LAZY_METHOD_ORDER_OF_OPERATIONS = {
+    "__add__" : {"precedence":10 , "string_representation":"{} + {}"},
+    "__and__" : {"precedence":8 , "string_representation":"{} & {}"},
+    "__divmod__" : {"precedence":11 , "string_representation":"{} % {}"},
+    "__floordiv__" : {"precedence":11 , "string_representation":"{} // {}"},
+    "__lshift__" : {"precedence":9 , "string_representation":"{} << {}"},
+    "__matmul__" : {"precedence":11 , "string_representation":"{} * {}"},
+    "__mod__" : {"precedence":11 , "string_representation":"divmod({},{})"},
+    "__mul__" : {"precedence":11 , "string_representation":"{} * {}"},
+    "__or__" : {"precedence":2 , "string_representation":"{} | {}"},
+    "__pow__" : {"precedence":13 , "string_representation":"{} ** {}"},
+    "__radd__" : {"precedence":10 , "string_representation":"{} + {}"},
+    "__rand__" : {"precedence":8 , "string_representation":"{} & {}"},
+    "__rdivmod__" : {"precedence":11 , "string_representation":"{} % {}"},
+    "__rfloordiv__" : {"precedence":11 , "string_representation":"{} // {}"},
+    "__rlshift__" : {"precedence":9 , "string_representation":"{} << {}"},
+    "__rmatmul__" : {"precedence":11 , "string_representation":"{} * {}"},
+    "__rmod__" : {"precedence":11 , "string_representation":"{} % {}"},
+    "__rmul__" : {"precedence":11 , "string_representation":"{} * {}"},
+    "__ror__" : {"precedence":2 , "string_representation":"{} | {}"},
+    "__rpow__" : {"precedence":13 , "string_representation":"{} ** {}"},
+    "__rrshift__" : {"precedence":9 , "string_representation":"{} >> {}"},
+    "__rshift__" : {"precedence":9 , "string_representation":"{} >> {}"},
+    "__rsub__" : {"precedence":10 , "string_representation":"{} - {}"},
+    "__rtruediv__" : {"precedence":11 , "string_representation":"{} / {}"},
+    "__rxor__" : {"precedence":7 , "string_representation":"{} ^ {}"},
+    "__sub__" : {"precedence":10 , "string_representation":"{} - {}"},
+    "__truediv__" : {"precedence":11 , "string_representation":"{} / {}"},
+    "__xor__" : {"precedence":7 , "string_representation":"{} ^ {}"},
+}
+
+LAZY_METHOD_SINGULAR_OPERATIONS = {
+    "__abs__" : "abs({})",
+    "__bytes__" : "bytes({})",
+    "__ceil__" : "ceil({})",
+    "__complex__" : "complex({})",
+    "__float__" : "float({})",
+    "__floor__" : "floor({})",
+    "__int__" : "int({})",
+    "__invert__" : "~({})",
+    "__len__" : "len({})",
+    "__neg__" : "-({})",
+    "__pos__" : "+({})",
+    "__round__" : "round({})"
+}
+
+def generate_opstring(initial_opstring,op_list):
+    r = initial_opstring
+    previous_op_precedence = 20
+    for (op, args, kwargs) in op_list:
+        if op in LAZY_METHOD_SINGULAR_OPERATIONS:
+            r = LAZY_METHOD_SINGULAR_OPERATIONS[op].format(r)
+            previous_op_precedence = 20
+        elif op in LAZY_METHOD_ORDER_OF_OPERATIONS:
+            opdict = LAZY_METHOD_ORDER_OF_OPERATIONS[op]
+            if opdict["precedence"] > previous_op_precedence:
+                r = "({})".format(r)
+            r = opdict["string_representation"].format(r, repr(args[0]))
+            previous_op_precedence = opdict["precedence"]
+    return r
+
+# TODO: handle iops
 IOPS_TO_OPS = {
     "__iadd__" : "__add__",
     "__isub__" : "__sub__",

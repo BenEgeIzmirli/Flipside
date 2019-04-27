@@ -47,6 +47,8 @@ class DataClassMeta(type):
 
     @classmethod
     def register_lazy_operation(mcs,funcname):
+        if funcname in IOPS_TO_OPS:
+            funcname = IOPS_TO_OPS[funcname]
         def lazy_do(self,*args,**kwargs):
             # Remove this line and the deepcopy line in the for loop to make the DataClass
             # object modify itself when lazy operations are performed on it. Commenting out
@@ -168,26 +170,26 @@ class DataClass(metaclass=DataClassMeta):
                 return lambda self,newval: setattr(self,k,newval)
             new_attrs[key] = property(fget=give_getter(_key),fset=give_setter(_key))
 
-        # return object.__new__(DataClassMeta(name, bases, {**orig_attrs,**new_attrs}))
+        return object.__new__(DataClassMeta(name, bases, {**orig_attrs,**new_attrs}))
 
-        # I figured, maybe subclassing the original class for every DataClass instance
-        # would be costly. It turns out, this solution below is actually a little bit
-        # slower than just subclassing the original class every time!
-        if len(new_attrs["dependencies"]):
-            return object.__new__(DataClassMeta(name,bases,{**orig_attrs,**new_attrs}))
-        ret = object.__new__(cls)
-        ret._temp_attrs = new_attrs
-        return ret
+        # # I figured, maybe subclassing the original class for every DataClass instance
+        # # would be costly. It turns out, this solution below is actually a little bit
+        # # slower than just subclassing the original class every time!
+        # if len(new_attrs["dependencies"]):
+        #     return object.__new__(DataClassMeta(name,bases,{**orig_attrs,**new_attrs}))
+        # ret = object.__new__(cls)
+        # ret._temp_attrs = new_attrs
+        # return ret
 
     def __init__(self,*args,**kwargs):
-        # This is part of the "don't subclass for every instance" approach at the end
-        # of the __new__ method above.
-        if hasattr(self,"initialized"):
-            return
-        self.initialized = True
-        if hasattr(self,"_temp_attrs"):
-            for key,value in self._temp_attrs.items():
-                setattr(self,key,value)
+        # # This is part of the "don't subclass for every instance" approach at the end
+        # # of the __new__ method above.
+        # if hasattr(self,"initialized"):
+        #     return
+        # self.initialized = True
+        # if hasattr(self,"_temp_attrs"):
+        #     for key,value in self._temp_attrs.items():
+        #         setattr(self,key,value)
 
         # holds a lazily-computed concrete value
         self._value = None
@@ -213,7 +215,7 @@ class DataClass(metaclass=DataClassMeta):
         ret._value = self._value
         ret.solidified = self.solidified
         ret.being_solidified = self.being_solidified
-        ret.ops = [[e for e in tup] for tup in self.ops]
+        ret.ops = []#[[e for e in tup] for tup in self.ops]
         ret.original = self
         return ret
 
@@ -286,7 +288,12 @@ class DataClass(metaclass=DataClassMeta):
                     ret += " [{}]".format(self._value)
             else:
                 ret += " [{}]".format(self._value)
-        return ret
+        reverse_composite_ops = []
+        obj = self
+        while obj is not None:
+            reverse_composite_ops.extend(obj.ops)
+            obj = obj.original
+        return generate_opstring(ret,list(reversed(reverse_composite_ops)))
 
     def validate(self):
         raise NotImplementedError()
@@ -294,8 +301,17 @@ class DataClass(metaclass=DataClassMeta):
     def new_value(self):
         raise NotImplementedError()
 
-class MAXVAL:
-    pass
+class MAXVALmeta(type):
+    def __repr__(self):
+        return "MAXVAL"
+    def __str__(self):
+        return "MAXVAL"
+
+class MAXVAL(metaclass=MAXVALmeta):
+    def __repr__(self):
+        return "MAXVAL"
+    def __str__(self):
+        return "MAXVAL"
 
 # TODO: make _Int documentation with visuals for strict, lean, etc (also tests)
 class _Int(DataClass):
