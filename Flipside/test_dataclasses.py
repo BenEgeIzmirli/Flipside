@@ -5,21 +5,24 @@ class TestDataClasses(TestCase):
     def test_laziness(self):
         u = UInt(8)
         self.assertIsNone(u._value)
-        val = u.value
+        u.value
         self.assertIsNotNone(u._value)
 
-    def test_magic_method_passthrough(self):
+    def test_unary_magic_methods(self):
         # test unary operations
         a = UInt(8)
-        #self.assertEqual(a,abs(a))
+        if abs(a) != a:
+            self.fail("abs({}) != {}".format(abs(a).value,a.value))
 
+
+    def test_binary_magic_methods(self):
         # test binary operations with non-DataClass second operand
-        a = UInt(8,5,5)
-        if a+1 != 6:
-            self.fail("{} != 6".format((a+1).value))
+        a = UInt(8,59,59)
+        if a+1 != 60:
+            self.fail("{} != 60".format((a+1).value))
 
-        if 1+a != 6:
-            self.fail()
+        if 1+a != 60:
+            self.fail("{} != 60".format((1+a).value))
 
         # test binary operations with DataClass type second operand
         a = UInt(8,5,5)
@@ -27,11 +30,7 @@ class TestDataClasses(TestCase):
         c = a+b
 
         if c != 11:
-            self.fail("{} != {}".format(a+b,11))
-
-        # DataClass objects don't work this way any more.
-        # self.assertIsNone(a._value)
-        # self.assertIsNone(b._value)
+            self.fail("{} != {}".format(c,11))
 
     def test_bounds(self):
         minval = 255

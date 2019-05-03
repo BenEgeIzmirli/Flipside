@@ -1,5 +1,5 @@
 from bitarray import bitarray
-# from Flipside.DataClasses import DataClass
+from Flipside.LazyClass import LazyClass
 # import Flipside
 
 # TODO: add encoding option to String class, and store string data as bytes
@@ -20,8 +20,7 @@ class Data(bitarray):
             self.frombytes(num)
         elif isinstance(num, Data):
             self += num
-        #elif isinstance(num, Flipside.DataClass): # can't import DataClass because of cyclical dependencies :/
-        elif "DataClass" in [cls.__name__ for cls in type(num).__mro__]:
+        elif isinstance(num, LazyClass):
             val = num.value
             if type(val) == int:
                 self.extend(format(val, "0{}b".format(num.bitnum)))

@@ -109,10 +109,11 @@ class Traversable(defaultdict):
         return len(self.keys()) == 0 #self.data != None
 
     def __getitem__(self, identifier):
+        if len(identifier) == 0:
+            return self
         node = self.root() if identifier[0] == "/" else self
-        sections = identifier.split("/")
-        for i in range(len(sections)):
-            tokenstr = sections[i]
+        sections = list(filter(None,identifier.split("/")))
+        for i, tokenstr in enumerate(sections):
             if not tokenstr or tokenstr == ".":
                 continue
             if tokenstr == "..":
@@ -120,8 +121,9 @@ class Traversable(defaultdict):
                     raise Exception("Cannot traverse up from root node in identifier {}".format(identifier))
                 node = node.parent
                 continue
-            if node.data:
-                raise Exception("Trying to define or access children of a leaf node: {}".format(identifier))
+            if node.data is not None:
+                node.data = None
+                #raise Exception("Trying to define or access children of a leaf node: {}".format(identifier))
             newtoken = Token(tokenstr)
             nodelist = super(defaultdict,node).__getitem__(newtoken.tag)
             indexerror = None
@@ -196,7 +198,8 @@ class Traversable(defaultdict):
         for trav in self.children(ordered):
             if trav.is_leaf():
                 ret.append(trav)
-            ret.extend(trav.traverse(ordered))
+            else:
+                ret.extend(trav.traverse(ordered))
         return ret
 
     def __hash__(self):
