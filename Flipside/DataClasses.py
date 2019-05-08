@@ -16,6 +16,7 @@ class MAXVAL(metaclass=MAXVALmeta):
         return "MAXVAL"
 
 # TODO: make _Int documentation with visuals for strict, lean, etc (also tests)
+@BaseClass
 class _Int(LazyPrimitive):
     argspec = [
         ("bitnum" , None),
@@ -26,14 +27,14 @@ class _Int(LazyPrimitive):
         ("extremophilia" , 1.0)
     ]
 
-    def masquerade(self,wrapper=None):
+    def masquerade(self,wrapper=None,elements=[]):
         if wrapper is None:
             return
-        if hasattr(wrapper,"bitnum"):
-            if wrapper.bitnum != self.bitnum:
-                raise Exception("Can't mix integers with different bitnums ({} and {}).".format(wrapper.bitnum,self.bitnum))
-        else:
+        if not hasattr(wrapper,"bitnum"):
             wrapper.bitnum = self.bitnum
+        else:
+            if self.bitnum > wrapper.bitnum:
+                wrapper.bitnum = self.bitnum
 
     def _beta_coefficients(self):
         a = b = 1. - np.arctan(self.extremophilia) / (np.pi / 2)
@@ -104,30 +105,15 @@ class UInt(_Int):
             return self._randint(upper+1,2**bitnum-1)
         return self._randint(lower,upper)
 
-# This could be a subclass of LazyWrapper but it is not because
-# it is not intended to be added to a Data object directly. It is
-# only meant to lazily evaluate the length of the thing passed
-# to it.
-class Len(LazyPrimitive):
-    argspec = [
-        ("thing" , None),
-        ("strict" , 1.0),
-        ("lean" , 0.0),
-        ("extremophilia" , 1.0)
-    ]
+def Len(thing):
+    return Op(thing,"__len__")
 
-    def new_value(self):
-        # TODO: fuzz the Len value
-        return len(self.thing)
-
+@BaseClass
 class Bytes(LazyPrimitive):
     argspec = [
         ("b" , None),
         ("strict" , 1.0)
     ]
-
-    def masquerade(self,wrapper=None):
-        pass
 
     def new_value(self):
         if not isinstance(self.b,bytes):
@@ -182,6 +168,7 @@ class RandomAscii(RandomString):
         ("encoding" , "ascii")
     ]
 
+@BaseClass
 class Empty(LazyPrimitive):
     def new_value(self):
         raise EmptyNodeError()

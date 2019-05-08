@@ -1,4 +1,4 @@
-from Flipside.Exceptions import CyclicalDependencyError
+from Flipside.Exceptions import *
 from Flipside.MagicMethods import *
 
 class LazyClassMeta(type):
@@ -36,8 +36,6 @@ class LazyClassMeta(type):
 
     @classmethod
     def do_lazy_operation(mcs,funcname):
-        if funcname in IOPS_TO_OPS:
-            funcname = IOPS_TO_OPS[funcname]
         def lazy_do(self,*args):
             if self.solidified:
                 self._value = mcs.do_constraining_operation(funcname)(self,*args)
@@ -99,6 +97,17 @@ class LazyClass(metaclass=LazyClassMeta):
         new_attrs["display_kwargs"] = display_kwargs
         new_attrs["dependencies"] = []
 
+        def give_getter(_k):
+            return lambda self: self._getkwarg(_k)
+        def give_setter(_k):
+            def setter(self, newval):
+                if isinstance(newval, LazyClass):
+                    setattr(self, "_" + _k, newval)
+                else:
+                    setattr(self, "_" + _k, None)
+                setattr(self, _k, newval)
+            return setter
+
         for key,value in all_kwargs.items():
             if key in default_kwargs:
                 new_attrs[key] = value
@@ -111,14 +120,6 @@ class LazyClass(metaclass=LazyClassMeta):
             new_attrs[_key] = value
             new_attrs[__key] = value
             new_attrs["dependencies"].append(_key)
-            def give_getter(_k):
-                return lambda self: self._getkwarg(_k)
-            def give_setter(_k):
-                def setter(self, newval):
-                    if isinstance(newval,LazyClass):
-                        setattr(self,"_"+_k,newval)
-                    setattr(self,_k,newval)
-                return setter
             new_attrs[key] = property(fget=give_getter(_key),fset=give_setter(_key))
         return object.__new__(LazyClassMeta(name, bases, {**orig_attrs,**new_attrs}))
 
@@ -161,14 +162,28 @@ class LazyClass(metaclass=LazyClassMeta):
         try:
             for depname in self.dependencies:
                 dep = getattr(self, depname)
-                setattr(self, depname, dep.value)
+                try:
+                    setattr(self, depname, dep.value)
+                except FailedNode as e:
+                    r = FailedNode(repr(self) + " -> " + str(e))
+                    r.original = e.original
+                    raise r from e.original
         except CyclicalDependencyError as e:
             raise_cyclical = str(e)
         if raise_cyclical:
             raise CyclicalDependencyError(repr(self) + " -> " + raise_cyclical)
         if isinstance(self,LazyWrapper):
             self.masquerade()
-        self._value = self.new_value()
+        failednode = None
+        try:
+            self._value = self.new_value()
+        except Exception as e:
+            failednode = e
+        if failednode:
+            e = FailedNode(repr(self))
+            e.original = failednode
+            raise e from failednode
+
         self.solidified = True
         self.being_solidified = False
         return self._value
@@ -190,6 +205,22 @@ class LazyClass(metaclass=LazyClassMeta):
                 ret += " [{}]".format(self._value)
         return ret
 
+    def traverse(self):
+        yield self
+        for depname in self.dependencies:
+            depobj = getattr(self,"_"+depname)
+            if isinstance(depobj,LazyClass):
+                yield from depobj.traverse()
+
+    def replace_all(self,old,new):
+        for depname in self.dependencies:
+            dep = getattr(self, "_" + depname)
+            if dep is old:
+                setattr(self, depname[1:], new)
+                dep = new
+            if isinstance(dep,LazyClass):
+                dep.replace_all(old,new)
+
     # Certain LazyClass instances represent primitive types, such as UInt or String,
     # and these are compatible with Data.add() - Data will use the UInt.bitnum attribute
     # when turning it into bytes, and String uses the encoding parameter to convert
@@ -208,21 +239,47 @@ class LazyClass(metaclass=LazyClassMeta):
     # checking of things like, whether all bitnums are the same between operands in a
     # lazy integer arithmetic operation, or whether the encodings are compatible in a
     # lazy string operation.
-    def masquerade(self,wrapper=None):
+    def masquerade(self,wrapper=None,elements=[]):
         raise NotImplementedError()
 
     def new_value(self):
         raise NotImplementedError()
 
 class LazyWrapper(LazyClass):
-    def masquerade(self,wrapper=None):
+    def __init__(self,*args,**kwargs):
+        self.baseclass = None
+        super().__init__(*args,**kwargs)
+
+    def masquerade(self,wrapper=None,elements=[]):
         wrapper = self if wrapper is None else wrapper
         for attribute in self.dependencies:
             attr = getattr(self,"_"+attribute)
             if isinstance(attr,LazyClass):
-                attr.masquerade(wrapper)
-class LazyPrimitive(LazyClass):
-    def masquerade(self,wrapper=None):
+                if isinstance(attr,LazyPrimitive):
+                    if self.baseclass is None:
+                        if attr.is_baseclass:
+                            self.baseclass = attr.__class__
+                        else:
+                            for cls in attr.__class__.__mro__:
+                                if cls.is_baseclass:
+                                    self.baseclass = cls
+                                    break
+                    else:
+                        if not isinstance(attr, self.baseclass):
+                            raise Exception("DataClass of type {} does not mix with DataClasses of generic type {}".format(type(attr), self.baseclass))
+                elements.append(attr)
+                attr.masquerade(wrapper,elements)
+
+def BaseClass(cls):
+    cls.is_baseclass = cls.__mro__[1] is LazyPrimitive
+    return cls
+class LazyPrimitiveMeta(LazyClassMeta):
+    def __new__(mcs,name,bases,attrs):
+        if len(bases) and "is_baseclass" in dir(bases[0]):
+            attrs["is_baseclass"] = False
+        return LazyClassMeta.__new__(mcs,name,bases,attrs)
+class LazyPrimitive(LazyClass,metaclass=LazyPrimitiveMeta):
+    def masquerade(self,wrapper=None,elements=[]):
         return
 
 class NotUsed:
@@ -237,3 +294,18 @@ class Op(LazyWrapper):
         args = [getattr(self,key) for key in filter(lambda k: k.startswith("arg"),self.all_kwargs.keys())]
         ret = getattr(self.target,self.opname)(*args)
         return ret
+
+    def __repr__(self):
+        if self.opname in LAZY_METHOD_SINGULAR_OPERATIONS:
+            return LAZY_METHOD_SINGULAR_OPERATIONS[self.opname].format(repr(getattr(self,"__target")))
+        if self.opname in LAZY_METHOD_ORDER_OF_OPERATIONS:
+            child = getattr(self,"__arg0") if "_arg0" in self.dependencies else self.arg0
+            childstr = repr(child)
+            if isinstance(child,Op):
+                my_precedence = LAZY_METHOD_ORDER_OF_OPERATIONS[self.opname]["precedence"]
+                child_precedence = LAZY_METHOD_ORDER_OF_OPERATIONS[child.opname]["precedence"]
+                if my_precedence > child_precedence:
+                    childstr = "({})".format(childstr)
+            fmt = LAZY_METHOD_ORDER_OF_OPERATIONS[self.opname]["string_representation"]
+            return fmt.format(repr(getattr(self,"__target")),childstr)
+        return super().__repr__()

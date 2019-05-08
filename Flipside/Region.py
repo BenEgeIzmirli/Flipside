@@ -3,9 +3,28 @@ from Flipside.Data import Data
 from Flipside.Exceptions import *
 from Flipside.LazyClass import *
 from Flipside.DataClasses import Empty
+from Flipside.MagicMethods import IOPS_TO_OPS
 from collections import deque
 
-class Node(LazyWrapper):
+class NodeMeta(LazyClassMeta):
+    def __new__(mcs,name,bases,attrs):
+        for attrname in IOPS_TO_OPS:
+            if attrname not in attrs:
+                attrs[attrname] = mcs.do_iop(IOPS_TO_OPS[attrname])
+        return LazyClassMeta.__new__(mcs,name,bases,attrs)
+
+    @classmethod
+    def do_iop(mcs,funcname):
+        def lazy_do_iop(self,*args):
+            if self.solidified:
+                self._value = mcs.do_constraining_operation(funcname)(self,*args)
+                return self
+            op = Op(getattr(self,"__data"),funcname,*args)
+            self.data = op
+            return op
+        return lazy_do_iop
+
+class Node(LazyWrapper,metaclass=NodeMeta):
     # doing this whole Empty() business ensures that the .data attribute
     # will be registered as a lazy attribute with the LazyClass.__new__
     # initializer. As a result, masquerade() will work properly. Making
@@ -21,31 +40,42 @@ class Node(LazyWrapper):
     def __new__(cls,*args,**kwargs):
         kwargs["data"] = cls.empty
         return LazyWrapper.__new__(cls,*args,**kwargs)
+    def __init__(self,*args,**kwargs):
+        self.data = None
+        super().__init__(*args,**kwargs)
     def new_value(self):
-        return self.data
+        if self.parent_traversable.is_leaf():
+            return self.data
+        return self.parent_region._getdataobj(self.parent_traversable)
     def solidify(self):
         return self.parent_region._getdataobj(self.parent_traversable)
     def __repr__(self):
-        return "Node({})[{}])".format(self.parent_traversable.full_name(),repr(self.data))
+        return "Node({})[{}])".format(self.parent_traversable.full_name(),repr(getattr(self,"__data")))
+    def __getitem__(self,identifier):
+        oldbase = self.parent_region.base
+        self.parent_region.base = self.parent_traversable
+        ret = self.parent_region[identifier]
+        print("returning {}".format(repr(ret)))
+        self.parent_region.base = oldbase
+        return ret
+    def __setitem__(self,identifier,newvalue):
+        oldbase = self.parent_region.base
+        self.parent_region.base = self.parent_traversable
+        self.parent_region[identifier] = newvalue
+        print("just set {} = {}".format(repr(self.parent_region[identifier]),repr(newvalue)))
+        self.parent_region.base = oldbase
 
 class Region:
     def __new__(cls,*args,**kwargs):
         if not hasattr(cls,"tree"):
             cls.tree = Traversable()
             cls.solidified = [False]
-
-            # # Delayed subclass execution...
-            # cls.flip_q = deque()
-            # cls.jitflip_q = deque()
         return object.__new__(cls)
+    
     def __init__(self,*args,**kwargs):
         if self.solidified[0]:
             self.tree = Traversable()
             self.solidified[0] = False
-
-            # # Delayed subclass execution...
-            # self.flip_q = deque()
-            # self.jitflip_q = deque()
         self.flip_args = args
         self.flip_kwargs = kwargs
         self.base = self.tree
@@ -61,35 +91,29 @@ class Region:
         trav = self.base[identifier]
         if trav.data is None:
             trav.data = Node(trav,self)
+        # This call to __setitem__ may seem to do nothing, but
+        # it actually adds the current node to the .order attribute
+        # and allows various internal minutiae to be handled by
+        # the Traversable class.
         trav.__setitem__("",trav.data)
         node = trav.data
+        if isinstance(newvalue,LazyWrapper):
+            olddata = getattr(node,"__data")
+            if newvalue is node:
+                newvalue = olddata
+            else:
+                newvalue.replace_all(node,olddata)
         node.data = newvalue
         node.solidified = False
         if isinstance(newvalue, Region):
             newvalue.tree = self.tree
             newvalue.base = trav
-
             newvalue.flip(*newvalue.flip_args,**newvalue.flip_kwargs)
-
-            # # Delayed subclass execution...
-            # newvalue.flip_q = self.flip_q
-            # newvalue.jitflip_q = self.jitflip_q
-            # self.flip_q.append(node)
-            # self.jitflip_q.append(node)
         elif not isinstance(newvalue,LazyClass):
             raise Exception("Values must either be a Region object or a LazyClass object.")
 
     def _flip(self):
         self.flip(*self.flip_args,**self.flip_kwargs)
-
-        # # Delayed subclass execution...
-        # while len(self.flip_q):
-        #     node = self.flip_q.popleft()
-        #     if isinstance(node.data,Region):
-        #         reg = node.data
-        #         reg.flip(*reg.flip_args,**reg.flip_kwargs)
-
-        print(self.tree.display())
 
     def flip(self,*args,**kwargs):
         raise NotImplementedError()
@@ -111,183 +135,4 @@ class Region:
         return ret
     dataobj = property(fget=_getdataobj)
 
-    # # The .value property will apply all the lazy operations registered in the
-    # # Xref, then return the value of the resulting DataClass object. Querying
-    # # the .value property will solidify the DataClass contained in this leaf,
-    # # or the DataClass contained at the end of the Xref chain held by this leaf.
-    # def _getvalue(self):
-    #     if self._value != None:
-    #         return self._value
-    #     if not self.is_leaf():
-    #         raise Exception("A non-leaf node has no .value property.")
-    #     if self.original is not None:
-    #         self._value = self.original.value
-    #     else:
-    #         # If we are holding an Xref chain, recurse into it to get the DataClass
-    #         # object at the end of the chain, with all the lazy operations along the
-    #         # way applied to it.
-    #         self._value = self.data.region.value if isinstance(self.data,Xref) else self.data
-    #     # print(self.ops)
-    #     for (op,args,kwargs) in self.ops:
-    #         # For each registered lazy operation, call the operation op (for
-    #         # instance, "__add__") on the DataClass. This will return a
-    #         # deepcopy()'d version of the DataClass. See the DataClass
-    #         # documentation for a description of the implementation of
-    #         # deepcopy for DataClass objects.
-    #         # if hasattr(self,"testing"):
-    #         #     print("doing {} on {} with args {}".format(op,self._value,args))
-    #         self._value = getattr(self._value,op)(*args,**kwargs)
-    #     return self._value
-    # value = property(fget=_getvalue)
-    #
-    # def __setitem__(self, identifier, value):
-    #     def traversable_setitem(identifier, value):
-    #         # Traversable.__setitem__ returns the new node if a new node was created,
-    #         # or the old node if the node was replaced. Either way, it returns what
-    #         # Traversable.__getitem__ would have returned right before __setitem__
-    #         # was called.
-    #         # This block checks that we did not try to modify a node that has already
-    #         # been solidified.
-    #         try:
-    #             oldnode = Traversable.__setitem__(self, identifier, value)
-    #         except IndexError as e:
-    #             raise FailedNode(self.full_name()) from e
-    #         if oldnode.solidified:
-    #             node = oldnode
-    #             while node is not None:
-    #                 node.solidified = False
-    #                 node = node.parent
-    #         return oldnode
-    #
-    #     # This is necessary in order to not break the functionality of the base Traversable class,
-    #     # which does its magic entirely through __setitem__, which we are overriding. It turns out,
-    #     # the Traversable class handles all input data types as just plain "data", unless the data
-    #     # type passed to it in "value" is of type TraversableList. So, if we encounter that datatype,
-    #     # we assume that the Traversable object is doing some internal operations, and we pass it
-    #     # through to the base class.
-    #     if isinstance(value,TraversableList):
-    #         return Traversable.__setitem__(self,identifier,value)
-    #
-    #     errmsg = "Right hand side of assignment expression must be either a DataClass instance, "
-    #     errmsg += "a reference to another Region node (Region instance), or a Region class definition"
-    #
-    #     # if value is a DataClass or Xref object instance, we're good to go
-    #     # NOTE: we can't do isinstance(value,DataClass) because of the BULLSHIT import system
-    #     # in Python - this results in a circular dependency error.
-    #     if "DataClass" in [cls.__name__ for cls in type(value).__mro__]:#isinstance(value, DataClass):
-    #         # This will store the DataClass object in the appropriate Region's .data attribute.
-    #         node = traversable_setitem(identifier, value)
-    #
-    #         # We just replaced the .data attribute of this node, so any previously computed
-    #         # values need to be gotten rid of. Fixing the "solidified" attribute takes place in
-    #         # traversable_setitem.
-    #         node._value = node._dataobj = None
-    #         return node
-    #
-    #     # In this case, we are dealing with a Region node that has already been incorporated into the
-    #     # tree earlier. Therefore, we are apparently attempting to link the value of this node to the
-    #     # value of another node (plus some modifications held in self.ops), so we will cast the
-    #     # value to an Xref object and assign it into self.data using traversable_setitem. (Note that
-    #     # if we attempted to call traversable_setitem with the value directly instead of casting it
-    #     # to an Xref first, it would be incorporated as a child node, and that is not what we want.)
-    #     if isinstance(value,Region) and value.integrated():
-    #         return traversable_setitem(identifier, Xref(value))
-    #     # otherwise, we need to check that we're dealing with a Region instance or class definition.
-    #
-    #     # first, check if value contains an object instance instead of a class definition
-    #     if not issubclass(type(value), type):
-    #         # if it does, check that value is an instance of a Region object. If it is, there are
-    #         # two scenarios we could be in: either 1) the object is a reference to an already-
-    #         # integrated node in the tree, in which case we have to cast it to an Xref and store
-    #         # it in self.data, or 2) the object is a freshly-instantiated Region object, so the
-    #         # user instantiated it "accidentally" or in order to pass arguments to its flipfunction,
-    #         # in which case we have to integrate it into the tree as a node. The distinction between
-    #         # the two cases is given by the Traversable.integrated() function.
-    #         if isinstance(value,Region):
-    #             if value.integrated():
-    #                 # TODO: The casting-to-Xref was removed here. Look into impact and resolution.
-    #                 # Cast the instance to an Xref and have it assigned to self.data. Casting it
-    #                 # to an Xref allows it to be resilient to the referenced node being reassigned
-    #                 # to a different Region instance later - because of the hotswappable construction
-    #                 # of the Wrapper class, and the implementation of the __pre__ method in Xref,
-    #                 # if the Region object in value expires (is no longer a part of the tree), the
-    #                 # Xref instance will automatically update itself to point to the replacement node.
-    #                 return traversable_setitem(identifier, value)
-    #             # the else clause is omitted because if value is an already-instantiated Region
-    #             # object, it must have been instantiated in the flipfunction using the
-    #             # node = SubRegion(*flip_args, **flip_kwargs) syntax, in which case we want to
-    #             # incorporate it into the tree below.
-    #         else:
-    #             # We can't handle non-DataClass, non-Region instance objects.
-    #             raise Exception(errmsg + " (got instance of type {})".format(value.__class__.__name__))
-    #     else:
-    #         # otherwise, confirm that value contains a Region class or subclass definition in particular
-    #         if not issubclass(value, Region):
-    #             raise Exception(errmsg + " (got class {})".format(value.__name__))
-    #
-    #         # if value is a Region class or subclass definition, we will instantiate
-    #         # it before passing it to Traversable's __setitem__. This is because
-    #         # if Traversable.__setitem__ receives a Traversable instance as the right-
-    #         # hand side of an assignment expression, it will replace the specified
-    #         # node with the received Traversable instance. We need this because
-    #         # we need Region subclasses to keep their class variables and stuff
-    #         # when they are assigned as nodes in the tree.
-    #         value = value()
-    #
-    #     # At this point, value is guaranteed to be an unintegrated Region object. Either it was
-    #     # instantiated in the flipfunction using the node = SubRegion(*flip_args,**flip_kwargs)
-    #     # syntax, in which case it would be unintegrated because it hasn't been through __setitem__
-    #     # yet, or it was specified in the flipfunction using the node = SubRegion syntax, in which
-    #     # case it was instantiated above using no flip arguments (value=value()).
-    #
-    #     # Integrate the Region instance into the tree. After this line value.parent points to a
-    #     # node in the tree, and value is referenced as a child of value.parent.
-    #     ret = traversable_setitem(identifier,value)
-    #
-    #     # The values in the Region's flipfunction can now be interpreted properly in
-    #     # the context of the tree.
-    #     value._flip()
-    #
-    #     return ret
-    #
-    # def solidify(self):
-    #     return self.dataobj
-    #
-    # def disable_flipfunction(self):
-    #     self.do_not_flip = True
-    #     for child in self.children(ordered=False):
-    #         if child.__class__ == self.__class__:
-    #             child.disable_flipfunction()
-    #
-    # # Child nodes are by default the same class as the parent. However, we don't want those
-    # # child nodes flipping, because their goal is just to store data, not to flip.
-    # def _flip(self):
-    #     if self.do_not_flip:
-    #         return
-    #     if "flip" in self.__class__.__dict__:
-    #         self.flip(*self.flip_args,**self.flip_kwargs)
-    #     self.disable_flipfunction()
-    #
-    # # Child nodes are by default the same class as the parent. However, jitflipping them
-    # # is problematic, because we don't want every jitflip function to apply both to the
-    # # node itself and all of its children.
-    # def disable_jitflipfunction(self):
-    #     self.do_not_jitflip = True
-    #     for child in self.children(ordered=False):
-    #         if child.__class__ == self.__class__:
-    #             child.disable_jitflipfunction()
-    #
-    # def _jitflip(self):
-    #     if self.do_not_jitflip:
-    #         return
-    #     if "jitflip" in self.__class__.__dict__:
-    #         self.jitflip()
-    #     self.disable_jitflipfunction()
-    #
-    # def __repr__(self):
-    #     ops = []
-    #     obj = self
-    #     while obj is not None:
-    #         ops.extend(obj.ops)
-    #         obj = obj.original
-    #     return generate_opstring(super().__repr__(),list(reversed(ops)))
+
