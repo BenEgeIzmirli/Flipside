@@ -127,29 +127,13 @@ class LazyClass(metaclass=LazyClassMeta):
         self.being_solidified = True
         raise_cyclical = None
         try:
-            for depname in self.dependencies:
-                try:
-                    getattr(self, depname)
-                except FailedNode as e:
-                    r = FailedNode(repr(self) + " -> " + str(e))
-                    r.original = e.original
-                    raise r from e.original
+            self._value = self.new_value()
         except CyclicalDependencyError as e:
             raise_cyclical = str(e)
         if raise_cyclical:
             raise CyclicalDependencyError(repr(self) + " -> " + raise_cyclical)
         if isinstance(self, LazyWrapper):
             self.masquerade()
-        failednode = None
-        try:
-            self._value = self.new_value()
-        except Exception as e:
-            failednode = e
-        if failednode:
-            e = FailedNode(repr(self))
-            e.original = failednode
-            raise e from failednode
-
         self.solidified = True
         self.being_solidified = False
         return self._value

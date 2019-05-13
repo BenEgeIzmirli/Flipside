@@ -3,24 +3,9 @@
   <component name="ChangeListManager">
     <list default="true" id="e2c4717d-4136-4d5c-99c3-0f7287be9a08" name="Default Changelist" comment="">
       <change afterPath="$USER_HOME$/Anaconda3/Lib/site-packages/PyTrace/__init__.py" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/Flipside/Config.py" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/Flipside/ConfigDefault.py" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/Flipside/Generators/URL.py" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/Flipside/Stats.py" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/Flipside/UnicodeSubstitutions.py" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/Flipside/bestfit.xml" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/Flipside/lazyclass_new.py" afterDir="false" />
       <change beforePath="$USER_HOME$/Anaconda3/Lib/site-packages/PyTrace/Tracer.py" beforeDir="false" afterPath="$USER_HOME$/Anaconda3/Lib/site-packages/PyTrace/Tracer.py" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Flipside/Data.py" beforeDir="false" afterPath="$PROJECT_DIR$/Flipside/Data.py" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Flipside/DataClasses.py" beforeDir="false" afterPath="$PROJECT_DIR$/Flipside/DataClasses.py" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/Flipside/LazyClass.py" beforeDir="false" afterPath="$PROJECT_DIR$/Flipside/LazyClass.py" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/Flipside/Region.py" beforeDir="false" afterPath="$PROJECT_DIR$/Flipside/Region.py" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Flipside/Traversable.py" beforeDir="false" afterPath="$PROJECT_DIR$/Flipside/Traversable.py" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Flipside/__init__.py" beforeDir="false" afterPath="$PROJECT_DIR$/Flipside/__init__.py" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Flipside/test_dataclasses.py" beforeDir="false" afterPath="$PROJECT_DIR$/Flipside/test_dataclasses.py" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Flipside/test_region.py" beforeDir="false" afterPath="$PROJECT_DIR$/Flipside/test_region.py" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/flipside.ipynb" beforeDir="false" afterPath="$PROJECT_DIR$/flipside.ipynb" afterDir="false" />
     </list>
     <option name="EXCLUDED_CONVERTED_TO_IGNORED" value="true" />
     <option name="SHOW_DIALOG" value="false" />
@@ -86,8 +71,8 @@
           <file pinned="false" current-in-tab="true">
             <entry file="file://$PROJECT_DIR$/Flipside/Region.py">
               <provider selected="true" editor-type-id="text-editor">
-                <state relative-caret-position="154">
-                  <caret line="270" column="20" selection-start-line="270" selection-start-column="20" selection-end-line="270" selection-end-column="20" />
+                <state relative-caret-position="221">
+                  <caret line="43" column="20" lean-forward="true" selection-start-line="43" selection-start-column="20" selection-end-line="43" selection-end-column="20" />
                   <folding>
                     <element signature="e#0#44#0" expanded="true" />
                   </folding>
@@ -209,8 +194,8 @@
           <file pinned="false" current-in-tab="true">
             <entry file="file://$PROJECT_DIR$/Flipside/LazyClass.py">
               <provider selected="true" editor-type-id="text-editor">
-                <state relative-caret-position="-34">
-                  <caret line="127" column="29" lean-forward="true" selection-start-line="127" selection-start-column="29" selection-end-line="127" selection-end-column="29" />
+                <state relative-caret-position="1405">
+                  <caret line="161" column="40" selection-start-line="161" selection-start-column="40" selection-end-line="161" selection-end-column="40" />
                   <folding>
                     <element signature="e#0#33#0" expanded="true" />
                   </folding>
@@ -266,10 +251,10 @@
       <find>deepcopy</find>
       <find>.depend</find>
       <find>.dependenc</find>
-      <find>dependencies</find>
       <find>__data</find>
       <find>getattr(</find>
       <find>getattr</find>
+      <find>dependencies</find>
     </findStrings>
     <replaceStrings>
       <replace>&quot;</replace>
@@ -312,8 +297,8 @@
         <option value="$PROJECT_DIR$/Flipside/lazyclass_new.py" />
         <option value="$PROJECT_DIR$/Flipside/DataClasses.py" />
         <option value="$PROJECT_DIR$/Flipside/Data.py" />
-        <option value="$PROJECT_DIR$/Flipside/Region.py" />
         <option value="$PROJECT_DIR$/Flipside/LazyClass.py" />
+        <option value="$PROJECT_DIR$/Flipside/Region.py" />
       </list>
     </option>
   </component>
@@ -525,9 +510,6 @@
     <servers />
   </component>
   <component name="TestHistory">
-    <history-entry file="Unittests_for_test_region_TestRegion - 2019.05.13 at 02h 17m 01s.xml">
-      <configuration name="Unittests for test_region.TestRegion" configurationId="tests" />
-    </history-entry>
     <history-entry file="Unittests_for_test_region_TestRegion - 2019.05.13 at 02h 18m 02s.xml">
       <configuration name="Unittests for test_region.TestRegion" configurationId="tests" />
     </history-entry>
@@ -555,6 +537,9 @@
     <history-entry file="Unittests_for_test_region_TestRegion - 2019.05.13 at 02h 23m 27s.xml">
       <configuration name="Unittests for test_region.TestRegion" configurationId="tests" />
     </history-entry>
+    <history-entry file="Unittests_for_test_region_TestRegion - 2019.05.13 at 03h 05m 57s.xml">
+      <configuration name="Unittests for test_region.TestRegion" configurationId="tests" />
+    </history-entry>
   </component>
   <component name="TodoView">
     <todo-panel id="selected-file">
@@ -567,14 +552,13 @@
   </component>
   <component name="ToolWindowManager">
     <frame x="-7" y="-7" width="1550" height="878" extended-state="6" />
-    <editor active="true" />
     <layout>
       <window_info content_ui="combo" id="Project" order="0" sideWeight="0.4976415" visible="true" weight="0.15257595" />
       <window_info id="Structure" order="1" sideWeight="0.5023585" side_tool="true" weight="0.15587847" />
       <window_info id="Favorites" order="2" sideWeight="0.5023585" side_tool="true" weight="0.15587847" />
       <window_info anchor="bottom" id="Message" order="0" />
       <window_info anchor="bottom" id="Find" order="1" sideWeight="0.49867725" weight="0.32797858" />
-      <window_info active="true" anchor="bottom" id="Debug" order="2" sideWeight="0.49438202" visible="true" weight="0.38821954" />
+      <window_info active="true" anchor="bottom" id="Debug" order="2" sideWeight="0.49438202" visible="true" weight="0.4042838" />
       <window_info anchor="bottom" id="Cvs" order="3" weight="0.25" />
       <window_info anchor="bottom" id="Inspection" order="4" weight="0.4" />
       <window_info anchor="bottom" id="TODO" order="5" sideWeight="0.24039882" weight="0.09675406" />
@@ -883,22 +867,22 @@
         </state>
       </provider>
     </entry>
-    <entry file="file://$PROJECT_DIR$/Flipside/Region.py">
+    <entry file="file://$PROJECT_DIR$/Flipside/LazyClass.py">
       <provider selected="true" editor-type-id="text-editor">
-        <state relative-caret-position="154">
-          <caret line="270" column="20" selection-start-line="270" selection-start-column="20" selection-end-line="270" selection-end-column="20" />
+        <state relative-caret-position="1405">
+          <caret line="161" column="40" selection-start-line="161" selection-start-column="40" selection-end-line="161" selection-end-column="40" />
           <folding>
-            <element signature="e#0#44#0" expanded="true" />
+            <element signature="e#0#33#0" expanded="true" />
           </folding>
         </state>
       </provider>
     </entry>
-    <entry file="file://$PROJECT_DIR$/Flipside/LazyClass.py">
+    <entry file="file://$PROJECT_DIR$/Flipside/Region.py">
       <provider selected="true" editor-type-id="text-editor">
-        <state relative-caret-position="-34">
-          <caret line="127" column="29" lean-forward="true" selection-start-line="127" selection-start-column="29" selection-end-line="127" selection-end-column="29" />
+        <state relative-caret-position="221">
+          <caret line="43" column="20" lean-forward="true" selection-start-line="43" selection-start-column="20" selection-end-line="43" selection-end-column="20" />
           <folding>
-            <element signature="e#0#33#0" expanded="true" />
+            <element signature="e#0#44#0" expanded="true" />
           </folding>
         </state>
       </provider>

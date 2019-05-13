@@ -40,6 +40,13 @@ class Node(LazyWrapper,metaclass=NodeMeta):
     def solidify(self):
         return self.parent_region._getdataobj(self.parent_traversable)
 
+    @property
+    def value(self):
+        try:
+            return super()._getvalue()
+        except Exception as e:
+            raise FailedNode(self.parent_traversable.full_name()) from e
+
     def __repr__(self):
         #return "Node({})[{}])".format(self.parent_traversable.full_name(),repr(getattr(self,"__data")))
         return repr(self._data)
