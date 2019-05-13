@@ -1,6 +1,5 @@
 from unittest import TestCase
 from Flipside.DataClasses import *
-from Flipside.DataClasses import _Int
 from Flipside.Region import Region
 from random import randint
 
@@ -11,7 +10,7 @@ class TestRegion(TestCase):
                 self["a"] = UInt(8,5,5)
                 self["b"] = String("hi world")
         reg = MyRegion()
-        reg._flip()
+        reg.generate()
         self.assertEqual(reg.dataobj.tobytes(),b'\x05hi world')
 
     def test_region_arithmetic(self):
@@ -26,7 +25,7 @@ class TestRegion(TestCase):
 
         for i in range(1):
             reg = MyRegion()
-            reg._flip()
+            reg.generate()
             nums = [int(b) for b in reg.dataobj.tobytes()]
             self.assertEqual(nums[1],(nums[0]+1)*2)
 
@@ -37,7 +36,7 @@ class TestRegion(TestCase):
                 self["byte:"] = UInt(2,0)
                 self["byte:"] = UInt(3,MAXVAL)
         reg = MyRegion()
-        reg._flip()
+        reg.generate()
         num = int(reg.dataobj.tobytes()[0])
         self.assertEqual(num, int("11100111",2))
 
@@ -51,7 +50,7 @@ class TestRegion(TestCase):
                     self["b"] = UInt(6,0)
         for i in range(20):
             reg = MyRegion()
-            reg._flip()
+            reg.generate()
             num = int(reg.dataobj.tobytes()[0])
             n1 = num >> 6
             n2 = num & 0x3f
@@ -67,7 +66,7 @@ class TestRegion(TestCase):
                 self["b"] = UInt(8,0,50)
         for i in range(10):
             reg = MyRegion()
-            reg._flip()
+            reg.generate()
             nums = [int(b) for b in reg.dataobj.tobytes()]
             self.assertEqual(nums[0],nums[1]*5)
 
@@ -80,7 +79,7 @@ class TestRegion(TestCase):
                 self["d"] = UInt(8)
         for i in range(20):
             reg = MyRegion()
-            reg._flip()
+            reg.generate()
             nums = [int(b) for b in reg.dataobj.tobytes()]
             self.assertGreaterEqual(nums[0],nums[1])
             self.assertGreaterEqual(nums[3],nums[2])
@@ -95,7 +94,7 @@ class TestRegion(TestCase):
             def flip(self,i):
                 self["a"] = UInt(8,i)
         reg = MyRegion()
-        reg._flip()
+        reg.generate()
         self.assertEqual(reg.dataobj.tobytes(),b'hello\x00\x01\x02\x03\x04')
 
     def test_reassigning_values(self):
@@ -105,7 +104,7 @@ class TestRegion(TestCase):
                 self["b"] = self["a"] + 1
                 self["a"] = UInt(8,7)
         reg = MyRegion()
-        reg._flip()
+        reg.generate()
         self.assertEqual(reg.dataobj.tobytes(),b'\x07\x08')
 
     def test_len(self):
@@ -117,7 +116,7 @@ class TestRegion(TestCase):
                 while randint(0,5):
                     self["data"] += b"e"
         reg = MyRegion()
-        reg._flip()
+        reg.generate()
 
         b = reg.dataobj.tobytes()
         self.assertEqual(len(b),int(b[0]+1))
@@ -128,7 +127,7 @@ class TestRegion(TestCase):
                 self["a"] = UInt(8,self["b"]+1)
                 self["b"] = UInt(8,5)
         reg = MyRegion()
-        reg._flip()
+        reg.generate()
         self.assertEqual(reg.dataobj.tobytes(),b'\x06\x05')
 
     def test_modify_after_solidify(self):
@@ -141,7 +140,7 @@ class TestRegion(TestCase):
             def flip(self):
                 self["b"] = UInt(8,3)
         reg = MyRegion()
-        reg._flip()
+        reg.generate()
         self.assertEqual(reg.dataobj.tobytes(),b'\x05')
 
     def test_iops(self):
@@ -151,7 +150,7 @@ class TestRegion(TestCase):
                 self["a"] += 2
                 self["a"] %= 5
         reg = MyRegion()
-        reg._flip()
+        reg.generate()
         self.assertEqual(reg.dataobj.tobytes(),b'\x02')
 
     def test_non_iop_self_modifications(self):
@@ -161,5 +160,42 @@ class TestRegion(TestCase):
                 self["a"] = self["a"] + UInt(8,7)
                 self["a"] = self["a"]
         reg = MyRegion()
-        reg._flip()
+        reg.generate()
         self.assertEqual(reg.dataobj.tobytes(),b'\x0C')
+
+    def test_empty_subregion(self):
+        class MySubRegion(Region):
+            def flip(self):
+                pass
+        class MyRegion(Region):
+            def flip(self):
+                self["a"] = MySubRegion()
+        reg = MyRegion()
+        reg.generate()
+        self.assertEqual(reg.dataobj.tobytes(),b'')
+
+    # This one is not really a test, more for visual inspection of the output.
+    def test_URL_spec(self):
+        from Flipside.Generators.URL import URL
+        for i in range(10):
+            url = URL()
+            url.generate()
+            print(url.dataobj.tobytes())
+
+    def test_config_scoping(self):
+        class MySubRegion(Region):
+            INTEGER_STRICTNESS = -1
+            def flip(self):
+                self["b"] = UInt(8,self["../a"])
+        class MyRegion(Region):
+            INTEGER_STRICTNESS = 1
+            def flip(self):
+                self["a"] = UInt(8)
+                self["b"] = UInt(8,self["a"])
+                self["child"] = MySubRegion()
+        for i in range(10):
+            reg = MyRegion()
+            reg.generate()
+            out = reg.dataobj.tobytes()
+            self.assertEqual(out[0],out[1])
+            self.assertNotEqual(out[0],out[2])

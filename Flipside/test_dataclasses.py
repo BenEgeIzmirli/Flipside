@@ -43,3 +43,12 @@ class TestDataClasses(TestCase):
                 maxval = newval
         self.assertGreaterEqual(minval,0)
         self.assertLessEqual(maxval,255)
+
+    def test_deepcopy(self):
+        for i in range(20):
+            a = UInt(8)
+            b = a.deepcopy()
+            if a != b:
+                break
+        else:
+            self.fail("deepcopy()'d LazyClass instances don't have unique values")

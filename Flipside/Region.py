@@ -1,10 +1,11 @@
 from Flipside.Traversable import Traversable
 from Flipside.Data import Data
-from Flipside.Exceptions import *
 from Flipside.LazyClass import *
-from Flipside.DataClasses import Empty
+from Flipside.DataClasses import Empty,Choose,UInt
 from Flipside.MagicMethods import IOPS_TO_OPS
-from collections import deque
+from Flipside.Config import Config
+from Flipside.Stats import *
+import random
 
 class NodeMeta(LazyClassMeta):
     def __new__(mcs,name,bases,attrs):
@@ -19,38 +20,33 @@ class NodeMeta(LazyClassMeta):
             if self.solidified:
                 self._value = mcs.do_constraining_operation(funcname)(self,*args)
                 return self
-            op = Op(getattr(self,"__data"),funcname,*args)
+            op = Op(self._data,funcname,*args)
             self.data = op
             return op
         return lazy_do_iop
 
 class Node(LazyWrapper,metaclass=NodeMeta):
-    # doing this whole Empty() business ensures that the .data attribute
-    # will be registered as a lazy attribute with the LazyClass.__new__
-    # initializer. As a result, masquerade() will work properly. Making
-    # a single Empty() instance a class variable then setting the default
-    # value of .data to a reference to that same instance saves a lot of
-    # time that would otherwise be spent initializing Empty() objects.
-    empty = Empty()
-    argspec = [
-        ("parent_traversable",None),
-        ("parent_region",None),
-        ("data",None)
-    ]
-    def __new__(cls,*args,**kwargs):
-        kwargs["data"] = cls.empty
-        return LazyWrapper.__new__(cls,*args,**kwargs)
-    def __init__(self,*args,**kwargs):
-        self.data = None
-        super().__init__(*args,**kwargs)
+    argspec = (
+        ("parent_traversable","parent_region"),
+        (
+            ("data",None),
+        )
+    )
     def new_value(self):
         if self.parent_traversable.is_leaf():
             return self.data
         return self.parent_region._getdataobj(self.parent_traversable)
+
     def solidify(self):
         return self.parent_region._getdataobj(self.parent_traversable)
+
     def __repr__(self):
-        return "Node({})[{}])".format(self.parent_traversable.full_name(),repr(getattr(self,"__data")))
+        #return "Node({})[{}])".format(self.parent_traversable.full_name(),repr(getattr(self,"__data")))
+        return repr(self._data)
+
+    def __oprepr__(self):
+        return self.parent_traversable.full_name()
+
     def __getitem__(self,identifier):
         oldbase = self.parent_region.base
         self.parent_region.base = self.parent_traversable
@@ -58,6 +54,7 @@ class Node(LazyWrapper,metaclass=NodeMeta):
         print("returning {}".format(repr(ret)))
         self.parent_region.base = oldbase
         return ret
+
     def __setitem__(self,identifier,newvalue):
         oldbase = self.parent_region.base
         self.parent_region.base = self.parent_traversable
@@ -65,16 +62,77 @@ class Node(LazyWrapper,metaclass=NodeMeta):
         print("just set {} = {}".format(repr(self.parent_region[identifier]),repr(newvalue)))
         self.parent_region.base = oldbase
 
-class Region:
+
+# class RegionMeta(type):
+#     def __new__(mcs,name,bases,attrs,locs=None,globs=None):
+#         if "flip" not in attrs:
+#             raise Exception("No flipfunction specified. Please implement flip(self) in Region subclasses.")
+#
+#         # print("\n\n\n###########222\n\n")
+#         # flip = attrs["flip"]
+#         # print(dir(flip))
+#         # print(flip)
+#         # if globs is not None:
+#         #     print(globs)
+#         #     print("MySubRegion" in globs)
+#         # print("\n\n\n###########222\n\n")
+#         lines = inspect.getsource(attrs["flip"]).split("\n")
+#         strip_chars = len(re.match(r'(\s*)', lines[0]).group(0))
+#         flipstr = lines[0][strip_chars:]+"\n"
+#         for line in lines[1:]:
+#             if not line.strip():
+#                 continue
+#             whitespace = re.match(r'(\s*)',line).group(0)[strip_chars:]
+#             flipstr += whitespace + "globals()[\"_DATACLASS_ID\"] = {}\n".format(random.randint(0,2**32))
+#             flipstr += whitespace + "print(\"ayy lmao\")\n"
+#             flipstr += line[strip_chars:] + "\n"
+#         print(flipstr)
+#
+#         if globs is not None and locs is not None:
+#             exec(flipstr,globs,locs)
+#             attrs["flip"] = locs["flip"]
+#         else:
+#             print("asdf")
+#             exec(flipstr,attrs["flip"].__globals__)
+#             attrs["flip"] = attrs["flip"].__globals__["flip"]
+#         return type.__new__(mcs,name,bases,attrs)
+
+class RegionTraversable(Traversable):
+    def _getdata(self):
+        return self._data
+    def _setdata(self,newval):
+        assert newval is None or isinstance(newval,LazyClass)
+        self._data = newval
+    data = property(_getdata,_setdata)
+
+    def deepcopy(self):
+        ret = self.__class__(self.parent)
+        ret.order = [token.deepcopy() for token in self.order]
+        ret.token = None if self.token is None else self.token.deepcopy()
+        ret.phantom = self.phantom
+        ret.expired = self.expired
+        ret.data = self.data.deepcopy()
+        return ret
+
+class RegionMeta(type):
+    def __new__(mcs,name,bases,attrs):
+        config = {}
+        for configname in Config.__all__:
+            if configname in attrs:
+                config[configname] = attrs[configname]
+        attrs["config_delta"] = config
+        return type.__new__(mcs,name,bases,attrs)
+
+class Region(metaclass=RegionMeta):
     def __new__(cls,*args,**kwargs):
         if not hasattr(cls,"tree"):
-            cls.tree = Traversable()
+            cls.tree = RegionTraversable()
             cls.solidified = [False]
         return object.__new__(cls)
     
     def __init__(self,*args,**kwargs):
         if self.solidified[0]:
-            self.tree = Traversable()
+            self.tree = RegionTraversable()
             self.solidified[0] = False
         self.flip_args = args
         self.flip_kwargs = kwargs
@@ -98,26 +156,108 @@ class Region:
         trav.__setitem__("",trav.data)
         node = trav.data
         if isinstance(newvalue,LazyWrapper):
-            olddata = getattr(node,"__data")
             if newvalue is node:
-                newvalue = olddata
+                return
             else:
-                newvalue.replace_all(node,olddata)
+                newvalue.replace_all(node,node._data)
         node.data = newvalue
         node.solidified = False
         if isinstance(newvalue, Region):
             newvalue.tree = self.tree
             newvalue.base = trav
-            newvalue.flip(*newvalue.flip_args,**newvalue.flip_kwargs)
+            newvalue.do_flip()
+            if not len(trav.order):
+                trav.phantom = True
         elif not isinstance(newvalue,LazyClass):
             raise Exception("Values must either be a Region object or a LazyClass object.")
 
-    def _flip(self):
+    def do_flip(self):
+        original_config = {name:getattr(Config,name) for name in self.config_delta}
+        Config.sync(self.config_delta)
         self.flip(*self.flip_args,**self.flip_kwargs)
+        Config.sync(original_config)
+
+    def generate(self):
+        self.do_flip()
+        self.mangle()
 
     def flip(self,*args,**kwargs):
         raise NotImplementedError()
 
+    def mangle(self):
+        if Config.TREE_MANGLE_STRICTNESS == 1.0:
+            return
+        all_nodes = self.tree.traverse(True)
+        if not len(all_nodes):
+            return
+        leaf_nodes = []
+        body_nodes = [self.tree]
+        for trav in all_nodes:
+            if trav.is_leaf():
+                leaf_nodes.append(trav)
+            else:
+                body_nodes.append(trav)
+
+        indices = ModificationIndices(len(all_nodes),self.mangle_strictness)
+        for index in indices:
+            trav = all_nodes[index%len(all_nodes)]
+            op = Choose(Config.TREE_MANGLE_OPERATIONS)
+            if op == "move_swap":
+                if len(all_nodes) == 1:
+                    continue
+                swap = trav
+                while swap is trav:
+                    swap = all_nodes[random.randint(0,len(all_nodes)-1)]
+                swap_parent = swap.parent
+                trav_parent = trav.parent
+                swap_order_index = swap_parent.order.index(swap.token)
+                trav_order_index = trav_parent.order.index(trav.token)
+                swap_parent.remove(swap)
+                trav_parent.remove(trav)
+                swap_parent[trav.token.tag + ":"] = trav
+                trav_parent[swap.token.tag + ":"] = swap
+                swap_parent.order.insert(swap_order_index,swap_parent.order[-1])
+                trav_parent.order.insert(trav_order_index,trav_parent.order[-1])
+                del swap_parent.order[-1]
+                del trav_parent.order[-1]
+
+            elif op == "move_randomly":
+                if len(all_nodes) == 1:
+                    continue
+                trav_parent = trav.parent
+                new_parent = body_nodes[random.randint(0,len(body_nodes)-1)]
+                new_index = random.randint(0,len(new_parent.order))
+                trav_parent.remove(trav)
+                new_parent[trav.token.tag + ":"] = trav
+                if new_index != len(new_parent):
+                    new_parent.order.insert(new_index,new_parent.order[-1])
+                    del new_parent.order[-1]
+
+            elif op == "duplicate_consecutive":
+                trav_parent = trav.parent
+                trav_index = trav_parent.order.index(trav.token)
+                do_update = trav_index != len(trav_parent.order)-1
+                for i in range(UInt(4,lean=-1)):
+                    newtrav = trav.deepcopy()
+                    trav_parent[newtrav.token.tag + ":"] = newtrav
+                    if do_update:
+                        trav_parent.order.insert(trav_index,newtrav.token)
+                        del trav_parent.order[-1]
+
+            elif op == "duplicate_randomly":
+                for i in range(UInt(4,lean=-1)):
+                    newtrav = trav.deepcopy()
+                    new_parent = body_nodes[random.randint(0,len(body_nodes)-1)]
+                    new_index = random.randint(0,len(new_parent.order))
+                    new_parent[newtrav.token.tag + ":"] = newtrav
+                    if new_index != len(new_parent):
+                        new_parent.order.insert(new_index,new_parent.order[-1])
+                        del new_parent.order[-1]
+            elif op == "remove_randomly":
+                trav.parent.remove(trav)
+                all_nodes.remove(trav)
+            else:
+                raise NotImplementedError("Operation {} not yet implemented.".format(op))
     # The dataobj descriptor solidifies the node and returns the Data object
     # that contains the bytes, as generated by the rest of the tree under this
     # node.

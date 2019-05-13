@@ -30,7 +30,7 @@ class Data(bitarray):
                 pass
             else:
                 raise NotImplementedError(
-                    "No support for adding data from DataClass object of dtype {}".format(num.dtype))
+                    "No support for adding data from DataClass object of type {}".format(type(num)))
         elif num == None:
             pass
         else:

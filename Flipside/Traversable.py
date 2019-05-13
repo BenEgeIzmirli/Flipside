@@ -24,6 +24,9 @@ class Token:
         self.tag = tag
         self.index = index
 
+    def deepcopy(self):
+        return self.__class__(repr(self))
+
     def is_indeterminate(self):
         if not self.tag:
             return False # is root token
@@ -46,6 +49,11 @@ class TraversableList(defaultdict):
         def TraversableFactory():
             return parent.__class__(parent)
         defaultdict.__init__(self, TraversableFactory)
+
+    def remove(self,index):
+        if index not in self.keys():
+            raise IndexError(str(index))
+        del self[index]
 
     def __getitem__(self, tag):
         if tag == None: # Indeterminate indexing, adding a sequential element
@@ -72,6 +80,13 @@ class Traversable(defaultdict):
         def TraversableListFactory():
             return TraversableList(self)
         defaultdict.__init__(self, TraversableListFactory)
+
+    def remove(self,child):
+        if child.token not in self.order:
+            raise Exception("child {} not found in this object.".format(child.token))
+        self.order.remove(child.token)
+        travlist = super(defaultdict,self).__getitem__(child.token.tag)
+        travlist.remove(child.token.index)
 
     def root(self):
         ret = self
@@ -106,7 +121,7 @@ class Traversable(defaultdict):
         # return "/" + "/".join(node.name() for node in reversed(heritage))
 
     def is_leaf(self):
-        return len(self.keys()) == 0 #self.data != None
+        return len(self.keys()) == 0 and not self.phantom#self.data != None
 
     def __getitem__(self, identifier):
         if len(identifier) == 0:
