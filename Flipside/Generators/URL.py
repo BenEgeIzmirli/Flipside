@@ -68,6 +68,7 @@ class URLQuery(Region):
             first = False
 
 class URL(Region):
+    STRING_STRICTNESS = 0.95
     def flip(self):
         self["scheme:"] = URLScheme(Choose(["http","https"]))
         self["host:"] = URLHost(["microsoft","com"])

@@ -30,7 +30,7 @@ class _Int(DataClass):
         )
     )
 
-    def masquerade(self,wrapper=None,elements=[]):
+    def masquerade(self,wrapper=None):
         if wrapper is None:
             return
         if not hasattr(wrapper,"bitnum"):
@@ -136,89 +136,74 @@ class Bytes(DataClass):
             b[indices[i]] = newvals[i]
         return bytes(b)
 
-
-AcceptableEncodings = [
-    "APL-ISO-IR-68",
-    "CP424",
-    "IBMGRAPH",
-    "US-ASCII-QUOTES",
-    "windows-1250",
-    "windows-1251",
-    "windows-1252",
-    "windows-1253",
-    "windows-1254",
-    "windows-1255",
-    "windows-1256",
-    "windows-1257",
-    "windows-1258",
-    "windows-874",
-    "CP864",
-    "CP037",
-    "CP1026",
-    "CP500",
-    "CP875",
-    "DINGBATS",
-    "KEYBOARD",
-    "SYMBOL",
-    "symbol",
-    "zdingbat",
-    "JAPANESE",
-    "GSM0338"
-]
 class String(Bytes):
     argspec = (
         ("s",),
         (
-            ("encoding" , "ascii"),
+            ("input_encoding" , "ascii"),
+            ("output_encoding" , "utf-8")
         )
     )
 
     def new_value(self):
-        if self.encoding != "ascii" and self.encoding not in AcceptableEncodings:
-            raise Exception("Invalid encoding {}. Must be one of the following:\n{}".format(self.encoding,AcceptableEncodings))
-
-        fuzz_encoding = self.config.UNICODE_ENCODING
-        if fuzz_encoding and fuzz_encoding not in AcceptableEncodings:
-            raise Exception("Invalid fuzz encoding {}. Must be one of the following:\n{}".format(fuzz_encoding,AcceptableEncodings))
-        if isinstance(self.s,str):
-            b = bytearray(self.s,self.encoding)
-        else:
-            b = bytearray(self.s)
-
-        assert self.encoding == "ascii" # just for now...
-
-        if not fuzz_encoding:
-            fuzz_encoding = Choose(list(BESTFIT_SUBSTITUTIONS_BY_CHARSET.keys()))
-        indices = ModificationIndices(len(b),self.config.UNICODE_ENCODING_STRICTNESS)
+        # TODO: add modification operations similar to mangle
+        # TODO: add "add random Unicode" or "remove random Unicode" operations
+        if self.config.STRING_STRICTNESS == 1.0:
+            if isinstance(self.s,str):
+                self.b = self.s.encode(self.output_encoding)
+            else:
+                self.b = bytes(self.s)
+            return super().new_value()
+        b = [bytes(c,self.input_encoding) for c in self.s]
+        indices = ModificationIndices(len(b),self.config.STRING_STRICTNESS)
         for i in range(len(indices)):
-            index = indices[i]
-            asc = b[index]
-            if asc not in BESTFIT_SUBSTITUTIONS_BY_CHARSET[fuzz_encoding]:
-                continue
-            substitutions = BESTFIT_SUBSTITUTIONS_BY_CHARSET[fuzz_encoding][asc]
-            code_point = int(Choose(substitutions)["Unicode"],16)
-            substitution = code_point # todo: actually do the encoding stuff
-            b[index:index+1] = bytearray([substitution>>8,substitution&0xff])
-            for j in range(len(indices)):
-                if indices[j] > index:
-                    indices[j] += 1
-        self.b = bytes(b)
-        return Bytes.new_value(self)
+            op = Choose(self.config.STRING_OPERATIONS)
+            if op == "swap_unicode_confusables":
+                index = indices[i]
+                cp = ord(self.s[index])
+                if cp < 128:
+                    asc = cp
+                else:
+                    uni = "\\u{:0>4}".format(cp)
+                    if uni not in UNICODE_TO_ASCII:
+                        continue
+                    asc = np.random.choice(list(UNICODE_TO_ASCII[uni]))
+                if asc not in ASCII_TO_UNICODE:
+                    continue
+                code_point = np.random.choice(list(ASCII_TO_UNICODE[asc]))
+                fmt = Choose(self.config.UNICODE_ENCODING_STYLE)
+                if fmt is None:
+                    cp = code_point.encode('utf-8').decode('unicode_escape')
+                else:
+                    cp = fmt.format(code_point[2:4], code_point[4:6])
+                b[index] = bytes(cp,self.output_encoding)
+            elif op == "insert_zerowidth_unicode":
+                index = np.random.choice(np.arange(len(b)))
+                code_point = "\\u{}".format(np.random.choice(ZERO_WIDTH))
+                fmt = Choose(self.config.UNICODE_ENCODING_STYLE)
+                if fmt is None:
+                    cp = code_point.encode('utf-8').decode('unicode_escape')
+                else:
+                    cp = fmt.format(code_point[2:4],code_point[4:6])
+                b.insert(index,bytes(cp,self.output_encoding))
+        self.b = b''.join(b)
+        return super().new_value()
 
-class RandomString(String):
-    charset = {i:1. for i in range(256)}
+class RandomAscii(String):
+    charset = {chr(i):1. for i in range(128)}
     argspec = (
         ("length",),
         (
-            ("encoding" , "ascii"),
+            ("output_encoding" , "utf-8"),
         )
     )
 
     def new_value(self):
         if not isinstance(self.length,int):
             raise Exception("Length of a RandomString object must be an int or int-representing LazyClass instance.")
+        self.input_encoding = "ascii"
         length = self.length
-        length_strictness = self.config.RANDOMSTRING_LENGTH_STRICTNESS
+        length_strictness = self.config.RANDOMSTRING_STRICTNESS
         if length_strictness < 1.0:
             bitnum = 0
             while 2**bitnum < 2*length:
@@ -227,20 +212,20 @@ class RandomString(String):
         chars = list(self.charset.keys())
         weights = np.array(list(self.charset.values()))
         weights /= sum(weights)
-        self.s = bytes(list(np.random.choice(chars,length,p=weights)))
+        self.s = "".join(list(np.random.choice(chars,length,p=weights)))
         return String.new_value(self)
 
 
-class RandomPrintableAscii(RandomString):
-    charset = {i:1. for i in range(0x20,0x7d)}
+class RandomPrintableAscii(RandomAscii):
+    charset = {chr(i):1. for i in range(0x20,0x7d)}
 
-class RandomUrlChars(RandomString):
+class RandomUrlChars(RandomAscii):
     # From RFC 3986 section 2
-    gen_delims = {ord(c):1. for c in ":/?#[]@"}
-    sub_delims = {ord(c):1. for c in "!$&'()*+,;="}
-    nums = {ord(c):3. for c in "0123456789"}
-    uppers = {c:3. for c in range(0x41,0x5b)}
-    lowers = {c:3. for c in range(0x61,0x7b)}
+    gen_delims = {c:1. for c in ":/?#[]@"}
+    sub_delims = {c:1. for c in "!$&'()*+,;="}
+    nums = {c:3. for c in "0123456789"}
+    uppers = {chr(c):3. for c in range(0x41,0x5b)}
+    lowers = {chr(c):3. for c in range(0x61,0x7b)}
     charset = {**gen_delims,**sub_delims,**nums,**uppers,**lowers}
 
 @BaseClass

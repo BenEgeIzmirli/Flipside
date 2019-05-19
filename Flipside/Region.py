@@ -44,8 +44,11 @@ class Node(LazyWrapper,metaclass=NodeMeta):
     def value(self):
         try:
             return super()._getvalue()
+        except FailedNode as e:
+            failednode = str(e)
         except Exception as e:
             raise FailedNode(self.parent_traversable.full_name()) from e
+        raise FailedNode(failednode)
 
     def __repr__(self):
         #return "Node({})[{}])".format(self.parent_traversable.full_name(),repr(getattr(self,"__data")))
@@ -205,9 +208,10 @@ class Region(metaclass=RegionMeta):
             else:
                 body_nodes.append(trav)
 
-        indices = ModificationIndices(len(all_nodes),self.mangle_strictness)
+        indices = ModificationIndices(len(all_nodes),Config.TREE_MANGLE_STRICTNESS)
         for index in indices:
-            trav = all_nodes[index%len(all_nodes)]
+            trav_index = index%len(all_nodes)
+            trav = all_nodes[trav_index]
             op = Choose(Config.TREE_MANGLE_OPERATIONS)
             if op == "move_swap":
                 if len(all_nodes) == 1:
@@ -262,7 +266,7 @@ class Region(metaclass=RegionMeta):
                         del new_parent.order[-1]
             elif op == "remove_randomly":
                 trav.parent.remove(trav)
-                all_nodes.remove(trav)
+                del all_nodes[trav_index]
             else:
                 raise NotImplementedError("Operation {} not yet implemented.".format(op))
     # The dataobj descriptor solidifies the node and returns the Data object
@@ -273,11 +277,8 @@ class Region(metaclass=RegionMeta):
         ret = Data()
         for travobj in base.traverse(True):
             node = travobj.data
-            try:
-                if travobj.is_leaf():
-                    ret.add(node)
-            except Exception as e:
-                raise FailedNode(travobj.full_name()) from e
+            if travobj.is_leaf():
+                ret.add(node)
         self.solidified[0] = True
         return ret
     dataobj = property(fget=_getdataobj)

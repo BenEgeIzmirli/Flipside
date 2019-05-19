@@ -2,6 +2,8 @@ from Flipside.Exceptions import *
 from Flipside.MagicMethods import *
 from Flipside.Config import Config
 
+class UnspecifiedPositionalParameter:
+    pass
 
 class LazyClassMeta(type):
     def __new__(mcs, name, bases, attrs):
@@ -22,9 +24,9 @@ class LazyClassMeta(type):
 
             def setter(self, newval):
                 if isinstance(newval, LazyClass):
-                    self.dependencies.add(attrname)
+                    self.dependencies[attrname] = newval
                 elif attrname in self.dependencies:
-                    self.dependencies.remove(attrname)
+                    del self.dependencies[attrname]
                 setattr(self, _attrname, newval)
 
             return setter
@@ -38,6 +40,11 @@ class LazyClassMeta(type):
         for arg, defaultvalue in kwargspec:
             _arg = "_{}".format(arg)
             attrs[arg] = property(give_getter(arg), give_setter(arg))
+
+        attrs["argspec_dict"] = {
+            **{argname:UnspecifiedPositionalParameter for argname in argspec},
+            **{argname:argdefault for argname,argdefault in kwargspec}
+        }
 
         for attrname in LAZY_METHODS:
             if attrname not in attrs:
@@ -81,7 +88,7 @@ class LazyClass(metaclass=LazyClassMeta):
         # allows the detection of cyclical dependency loops.
         self.being_solidified = False
 
-        self.dependencies = set()
+        self.dependencies = {}
         self.display_args = []
         self.display_kwargs = {}
 
@@ -118,6 +125,13 @@ class LazyClass(metaclass=LazyClassMeta):
         for argname, defaultvalue in kwargspec:
             if not kwargs_handled[argname]:
                 setattr(self, argname, defaultvalue)
+
+    def deepcopy(self):
+        args = [getattr(self, "_"+argname) for argname in self.argspec[0]]
+        kwargs = [(argname,getattr(self, "_"+argname)) for argname,v in self.argspec[1]]
+        args = [arg.deepcopy() if isinstance(arg,LazyClass) else arg for arg in args]
+        kwargs = {name:(v.deepcopy() if isinstance(v,LazyClass) else v) for name,v in kwargs}
+        return self.__class__(*args,**kwargs)
 
     def _getvalue(self):
         if self.solidified:
@@ -159,17 +173,14 @@ class LazyClass(metaclass=LazyClassMeta):
 
     def traverse(self):
         yield self
-        for depname in self.dependencies:
-            depobj = getattr(self, "_{}".format(depname))
-            if isinstance(depobj, LazyClass):
-                yield from depobj.traverse()
+        for depname,depobj in self.dependencies.items():
+            yield from depobj.traverse()
 
     def replace_all(self, old, new):
-        for depname in self.dependencies:
-            dep = getattr(self, "_{}".format(depname))
+        for depname,dep in self.dependencies.items():
             if dep is old:
                 setattr(self, depname, new)
-            elif isinstance(dep, LazyClass):
+            else:
                 dep.replace_all(old, new)
 
     # Certain LazyClass instances represent primitive types, such as UInt or String,
@@ -190,7 +201,7 @@ class LazyClass(metaclass=LazyClassMeta):
     # checking of things like, whether all bitnums are the same between operands in a
     # lazy integer arithmetic operation, or whether the encodings are compatible in a
     # lazy string operation.
-    def masquerade(self, wrapper=None, elements=[]):
+    def masquerade(self, wrapper=None):
         raise NotImplementedError()
 
     def new_value(self):
@@ -202,25 +213,22 @@ class LazyWrapper(LazyClass):
         self.baseclass = None
         super().__init__(*args,**kwargs)
 
-    def masquerade(self,wrapper=None,elements=[]):
+    def masquerade(self,wrapper=None):
         wrapper = self if wrapper is None else wrapper
-        for attribute in self.dependencies:
-            attr = getattr(self,"_"+attribute)
-            if isinstance(attr,LazyClass):
-                if isinstance(attr, DataClass):
-                    if self.baseclass is None:
-                        if attr.is_baseclass:
-                            self.baseclass = attr.__class__
-                        else:
-                            for cls in attr.__class__.__mro__:
-                                if cls.is_baseclass:
-                                    self.baseclass = cls
-                                    break
+        for depname,dep in self.dependencies.items():
+            if isinstance(dep, DataClass):
+                if self.baseclass is None:
+                    if dep.is_baseclass:
+                        self.baseclass = dep.__class__
                     else:
-                        if not isinstance(attr, self.baseclass):
-                            raise Exception("DataClass of type {} does not mix with DataClasses of generic type {}".format(type(attr), self.baseclass))
-                elements.append(attr)
-                attr.masquerade(wrapper,elements)
+                        for cls in dep.__class__.__mro__:
+                            if cls.is_baseclass:
+                                self.baseclass = cls
+                                break
+                else:
+                    if not isinstance(dep, self.baseclass):
+                        raise Exception("DataClass of type {} does not mix with DataClasses of generic type {}".format(type(dep), self.baseclass))
+            dep.masquerade(wrapper)
 
 def BaseClass(cls):
     cls.is_baseclass = cls.__mro__[1] is DataClass
@@ -231,7 +239,7 @@ class DataClassMeta(LazyClassMeta):
             attrs["is_baseclass"] = False
         return LazyClassMeta.__new__(mcs,name,bases,attrs)
 class DataClass(LazyClass, metaclass=DataClassMeta):
-    def masquerade(self,wrapper=None,elements=[]):
+    def masquerade(self,wrapper=None):
         return
 
 class NotUsed:
