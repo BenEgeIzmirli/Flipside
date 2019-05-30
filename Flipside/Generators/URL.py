@@ -62,9 +62,7 @@ def try_parse_urls(self,value):
     else:
         url = None
     if url is not None and url.netloc:
-        class URL(BaseURLClass):
-            pass
-        url = URL(pr=url)
+        url = _URL(pr=url)
         url.generate()
         url = url.dataobj.tobytes()
         with Config.set("BYTES_STRICTNESS",1.0):
@@ -115,7 +113,6 @@ class URLFragment(Region):
 
 
 class BaseURLClass(Region):
-
     def flip(self, scheme="", login=[], host=[], path=[], query={}, fragment={},pr=None):
         if pr is not None:
             if scheme is not None:
@@ -150,3 +147,6 @@ class BaseURLClass(Region):
             self["query:"] = URLQuery(query)
         if fragment is not None:
             self["fragment:"] = URLFragment(fragment)
+
+class _URL(BaseURLClass):
+    pass

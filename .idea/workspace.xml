@@ -4,16 +4,7 @@
     <list default="true" id="e2c4717d-4136-4d5c-99c3-0f7287be9a08" name="Default Changelist" comment="">
       <change afterPath="$USER_HOME$/Anaconda3/Lib/site-packages/PyTrace/__init__.py" afterDir="false" />
       <change beforePath="$USER_HOME$/Anaconda3/Lib/site-packages/PyTrace/Tracer.py" beforeDir="false" afterPath="$USER_HOME$/Anaconda3/Lib/site-packages/PyTrace/Tracer.py" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Flipside/Config.py" beforeDir="false" afterPath="$PROJECT_DIR$/Flipside/Config.py" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Flipside/ConfigDefault.py" beforeDir="false" afterPath="$PROJECT_DIR$/Flipside/ConfigDefault.py" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Flipside/DataClasses.py" beforeDir="false" afterPath="$PROJECT_DIR$/Flipside/DataClasses.py" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/Flipside/Generators/URL.py" beforeDir="false" afterPath="$PROJECT_DIR$/Flipside/Generators/URL.py" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Flipside/Region.py" beforeDir="false" afterPath="$PROJECT_DIR$/Flipside/Region.py" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Flipside/Stats.py" beforeDir="false" afterPath="$PROJECT_DIR$/Flipside/Stats.py" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Flipside/test_region.py" beforeDir="false" afterPath="$PROJECT_DIR$/Flipside/test_region.py" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Unicode/Unicode.ipynb" beforeDir="false" afterPath="$PROJECT_DIR$/Unicode/Unicode.ipynb" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/flipside.ipynb" beforeDir="false" afterPath="$PROJECT_DIR$/flipside.ipynb" afterDir="false" />
     </list>
     <option name="EXCLUDED_CONVERTED_TO_IGNORED" value="true" />
     <option name="SHOW_DIALOG" value="false" />
@@ -43,8 +34,8 @@
           <file pinned="false" current-in-tab="true">
             <entry file="file://$PROJECT_DIR$/Flipside/Generators/URL.py">
               <provider selected="true" editor-type-id="text-editor">
-                <state relative-caret-position="135">
-                  <caret line="102" selection-start-line="102" selection-end-line="102" />
+                <state relative-caret-position="104">
+                  <caret line="99" column="34" lean-forward="true" selection-start-line="99" selection-start-column="34" selection-end-line="99" selection-end-column="34" />
                   <folding>
                     <element signature="e#0#34#0" expanded="true" />
                   </folding>
@@ -457,12 +448,6 @@
     <servers />
   </component>
   <component name="TestHistory">
-    <history-entry file="Unittests_for_test_region_TestRegion - 2019.05.28 at 15h 36m 05s.xml">
-      <configuration name="Unittests for test_region.TestRegion" configurationId="tests" />
-    </history-entry>
-    <history-entry file="Unittests_for_test_region_TestRegion - 2019.05.28 at 15h 42m 03s.xml">
-      <configuration name="Unittests for test_region.TestRegion" configurationId="tests" />
-    </history-entry>
     <history-entry file="Unittests_for_test_region_TestRegion - 2019.05.28 at 15h 42m 55s.xml">
       <configuration name="Unittests for test_region.TestRegion" configurationId="tests" />
     </history-entry>
@@ -487,6 +472,12 @@
     <history-entry file="Unittests_for_test_region_TestRegion - 2019.05.28 at 21h 19m 38s.xml">
       <configuration name="Unittests for test_region.TestRegion" configurationId="tests" />
     </history-entry>
+    <history-entry file="Unittests_for_test_region_TestRegion - 2019.05.30 at 10h 19m 18s.xml">
+      <configuration name="Unittests for test_region.TestRegion" configurationId="tests" />
+    </history-entry>
+    <history-entry file="Unittests_for_test_region_TestRegion - 2019.05.30 at 10h 29m 12s.xml">
+      <configuration name="Unittests for test_region.TestRegion" configurationId="tests" />
+    </history-entry>
   </component>
   <component name="TodoView">
     <todo-panel id="selected-file">
@@ -499,6 +490,7 @@
   </component>
   <component name="ToolWindowManager">
     <frame x="-7" y="-7" width="1550" height="878" extended-state="6" />
+    <editor active="true" />
     <layout>
       <window_info content_ui="combo" id="Project" order="0" sideWeight="0.4976415" weight="0.19233312" />
       <window_info id="Structure" order="1" sideWeight="0.5023585" side_tool="true" weight="0.15587847" />
@@ -815,8 +807,8 @@
     </entry>
     <entry file="file://$PROJECT_DIR$/Flipside/Generators/URL.py">
       <provider selected="true" editor-type-id="text-editor">
-        <state relative-caret-position="135">
-          <caret line="102" selection-start-line="102" selection-end-line="102" />
+        <state relative-caret-position="104">
+          <caret line="99" column="34" lean-forward="true" selection-start-line="99" selection-start-column="34" selection-end-line="99" selection-end-column="34" />
           <folding>
             <element signature="e#0#34#0" expanded="true" />
           </folding>
