@@ -1,11 +1,20 @@
 from Flipside.Region import Region
 from Flipside.DataClasses import *
+from urllib.parse import urlparse,quote,unquote
 
 class URLScheme(Region):
     # protocol should be a string.
-    def flip(self,protocol=None):
-        self["protocol"] = RandomUrlChars(UInt(3,1,MAXVAL)) if protocol is None else String(protocol)
+    def flip(self,protocol=""):
+        self["protocol"] = RandomUrlChars(UInt(3,1,MAXVAL)) if not protocol else String(protocol)
         self["delimiter"] = String("://")
+
+class URLLogin(Region):
+    def flip(self,login=[]):
+        if Maybe(3):
+            self["user"] = String(login[0]) if login else RandomUrlChars(UInt(3))
+            self["delimiter"] = String(":")
+            self["pass"] = String(login[1]) if login else RandomUrlChars(UInt(3))
+            self["at"] = String("@")
 
 class URLHost_Subdomain(Region):
     # subdomain_name should be a string.
@@ -47,13 +56,30 @@ class URLPath(Region):
         while RepeatAboutNTimes(1):
             self["segment:"] = URLPath_Segment()
 
+def try_parse_urls(self,value):
+    if value is not None:
+        url = urlparse(unquote(value))
+    else:
+        url = None
+    if url is not None and url.netloc:
+        class URL(BaseURLClass):
+            pass
+        url = URL(pr=url)
+        url.generate()
+        url = url.dataobj.tobytes()
+        with Config.set("BYTES_STRICTNESS",1.0):
+            self["value"] = Bytes(bytes(quote(url),"utf-8"))
+    else:
+        self["value"] = String(value) if value is not None else RandomUrlChars(UInt(3,1,MAXVAL,lean=-1))
+
+
 class URLQuery_Parameters(Region):
     # name and value should be strings.
     def flip(self,name=None,value=None,first=False):
         self["delimiter"] = String("?") if first else String("&")
         self["name:"] = String(name) if name is not None else RandomUrlChars(UInt(3,1,MAXVAL,lean=-1))
         self["equals:"] = String("=")
-        self["value"] = String(value) if value is not None else RandomUrlChars(UInt(3,1,MAXVAL,lean=-1))
+        try_parse_urls(self,value)
 
 class URLQuery(Region):
     # known_parameters should be a dictionary with type(key)==str and type(value)==str.
@@ -67,10 +93,60 @@ class URLQuery(Region):
             self["parameter:"] = URLQuery_Parameters(first=first)
             first = False
 
-class URL(Region):
-    STRING_STRICTNESS = 0.95
-    def flip(self):
-        self["scheme:"] = URLScheme(Choose(["http","https"]))
-        self["host:"] = URLHost(["microsoft","com"])
-        self["path:"] = URLPath()
-        self["query:"] = URLQuery()
+class URLFragment_Parameters(Region):
+    # name and value should be strings.
+    def flip(self,name=None,value=None,first=False):
+        self["delimiter"] = String("#") if first else String("&")
+        self["name:"] = String(name) if name is not None else RandomUrlChars(UInt(3,1,MAXVAL,lean=-1))
+        self["equals:"] = String("=")
+        try_parse_urls(self,value)
+
+class URLFragment(Region):
+    # known_parameters should be a dictionary with type(key)==str and type(value)==str.
+    # ex: {"idToken":"eyJ....."}
+    def flip(self,known_parameters={}):
+        first = True
+        for name,value in known_parameters.items():
+            self["parameter:"] = URLFragment_Parameters(name,value,first=first)
+            first = False
+        while RepeatAboutNTimes(1):
+            self["parameter:"] = URLFragment_Parameters(first=first)
+            first = False
+
+
+class BaseURLClass(Region):
+
+    def flip(self, scheme="", login=[], host=[], path=[], query={}, fragment={},pr=None):
+        if pr is not None:
+            if scheme is not None:
+                scheme = pr.scheme or None
+            if host is not None:
+                host = pr.netloc or None
+                if host is not None:
+                    host = list(filter(None,host.split(".")))
+            if path is not None:
+                path = pr.path or None
+                if path is not None:
+                    path = list(filter(None,path.split("/")))
+            if query is not None:
+                query = pr.query or None
+                if query is not None:
+                    query = query.split("&")
+                    query = {q.split("=")[0]:q.split("=")[1] for q in query}
+            if fragment is not None:
+                fragment = pr.fragment or None
+                if fragment is not None:
+                    fragment = fragment.split("&")
+                    fragment = {f.split("=")[0]:f.split("=")[1] for f in fragment}
+        if scheme is not None:
+            self["scheme:"] = URLScheme(scheme)
+        if login is not None:
+            self["login:"] = URLLogin(login)
+        if host is not None:
+            self["host:"] = URLHost(host)
+        if path is not None:
+            self["path:"] = URLPath(path)
+        if query is not None:
+            self["query:"] = URLQuery(query)
+        if fragment is not None:
+            self["fragment:"] = URLFragment(fragment)

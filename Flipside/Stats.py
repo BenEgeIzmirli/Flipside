@@ -27,3 +27,11 @@ def ModificationIndices(num_elements,strictness):
     np.random.shuffle(indices)
     return indices[:modify_num]
 
+
+def Choose(items,weights=None):
+    if isinstance(items,dict):
+        itemdict = items
+        items = np.array(list(itemdict.keys()))
+        weights = np.array(list(itemdict.values()))
+        weights /= sum(weights)
+    return np.random.choice(items,p=weights)

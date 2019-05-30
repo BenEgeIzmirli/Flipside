@@ -5,6 +5,7 @@ from Flipside.DataClasses import Empty,Choose,UInt
 from Flipside.MagicMethods import IOPS_TO_OPS
 from Flipside.Config import Config
 from Flipside.Stats import *
+import sys
 import random
 
 class NodeMeta(LazyClassMeta):
@@ -126,12 +127,39 @@ class RegionTraversable(Traversable):
 
 class RegionMeta(type):
     def __new__(mcs,name,bases,attrs):
+        mcs.process_configvars(attrs)
+        # for name,attr in attrs.items():
+        #     if callable(attr):
+        #         attrs[name] = mcs.trace(name,attr)
+        return type.__new__(mcs,name,bases,attrs)
+
+    @staticmethod
+    def process_configvars(attrs):
         config = {}
         for configname in Config.__all__:
             if configname in attrs:
                 config[configname] = attrs[configname]
         attrs["config_delta"] = config
-        return type.__new__(mcs,name,bases,attrs)
+
+    @staticmethod
+    def trace(name, func):
+        def tracer(frame, event, arg):
+            if event == "line":
+                funcname = frame.f_code.co_name
+                if funcname == name:
+                    filename = frame.f_code.co_filename
+                    lineno = frame.f_lineno
+                    # print("line: ", lineno)
+                    # print("file: ", filename)
+                    # print("hash: {}".format(hash("{}:{}".format(filename, frame.f_lineno))))
+            return tracer
+        def trace_wrapper(self, *args, **kwargs):
+            sys.settrace(tracer)
+            ret = func(self, *args, **kwargs)
+            sys.settrace(None)
+            return ret
+
+        return trace_wrapper
 
 class Region(metaclass=RegionMeta):
     def __new__(cls,*args,**kwargs):
@@ -184,6 +212,7 @@ class Region(metaclass=RegionMeta):
     def do_flip(self):
         original_config = {name:getattr(Config,name) for name in self.config_delta}
         Config.sync(self.config_delta)
+        self.config = Config.freeze()
         self.flip(*self.flip_args,**self.flip_kwargs)
         Config.sync(original_config)
 
@@ -195,7 +224,7 @@ class Region(metaclass=RegionMeta):
         raise NotImplementedError()
 
     def mangle(self):
-        if Config.TREE_MANGLE_STRICTNESS == 1.0:
+        if self.config.TREE_MANGLE_STRICTNESS == 1.0:
             return
         all_nodes = self.tree.traverse(True)
         if not len(all_nodes):
@@ -212,7 +241,7 @@ class Region(metaclass=RegionMeta):
         for index in indices:
             trav_index = index%len(all_nodes)
             trav = all_nodes[trav_index]
-            op = Choose(Config.TREE_MANGLE_OPERATIONS)
+            op = self.config.TREE_MANGLE_OPERATIONS
             if op == "move_swap":
                 if len(all_nodes) == 1:
                     continue

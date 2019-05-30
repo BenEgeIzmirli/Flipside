@@ -2,6 +2,7 @@ from unittest import TestCase
 from Flipside.DataClasses import *
 from Flipside.Region import Region
 from random import randint
+from urllib.parse import urlparse
 
 class TestRegion(TestCase):
     def test_basic(self):
@@ -176,11 +177,25 @@ class TestRegion(TestCase):
 
     # This one is not really a test, more for visual inspection of the output.
     def test_URL_spec(self):
-        from Flipside.Generators.URL import URL
-        for i in range(10):
-            url = URL()
-            url.generate()
-            print(url.dataobj.tobytes())
+        from Flipside.Generators.URL import BaseURLClass
+        with Config.set("TREE_MANGLE_STRICTNESS",0.7):
+            # todo: figure out why the TREE_MANGLE_STRICTNESS override doesn't work unless
+            #       I modify it globally
+            class URL(BaseURLClass):
+                STRING_STRICTNESS = 0.95
+                UNICODE_ENCODING_STYLE = "\\u{}{}"
+                INNOVATION_STRICTNESS = 0.8
+                TREE_MANGLE_STRICTNESS = 0.7
+
+                RANDOMSTRING_LENGTH_STRICTNESS = 0.
+                RANDOMSTRING_MAXLENGTH_MULTIPLIER = 100
+
+            testparseresult = urlparse("https://google.com")
+
+            for i in range(10):
+                url = URL(pr=testparseresult)
+                url.generate()
+                print(url.dataobj.tobytes())
 
     def test_config_scoping(self):
         class MySubRegion(Region):

@@ -60,7 +60,7 @@ class _Int(DataClass):
 #
 class UInt(_Int):
     def validate(self):
-        assert self.bitnum > 0
+        assert self.bitnum >= 0
         if self.lower is None: # First use case, random number in bit range
             self.lower = 0
             self.upper = 2 ** self.bitnum - 1
@@ -141,26 +141,24 @@ class String(Bytes):
         ("s",),
         (
             ("input_encoding" , "ascii"),
-            ("output_encoding" , "utf-8")
         )
     )
 
     def new_value(self):
-        # TODO: add modification operations similar to mangle
-        # TODO: add "add random Unicode" or "remove random Unicode" operations
         if self.config.STRING_STRICTNESS == 1.0:
             if isinstance(self.s,str):
-                self.b = self.s.encode(self.output_encoding)
+                self.b = self.s.encode(self.config.STRING_OUTPUT_ENCODING)
             else:
                 self.b = bytes(self.s)
             return super().new_value()
-        b = [bytes(c,self.input_encoding) for c in self.s]
+        s = self.s if isinstance(self.s,str) else self.s.decode(self.input_encoding)
+        b = [bytes(c,self.input_encoding) for c in s]
         indices = ModificationIndices(len(b),self.config.STRING_STRICTNESS)
         for i in range(len(indices)):
-            op = Choose(self.config.STRING_OPERATIONS)
+            op = self.config.STRING_OPERATIONS
+            index = indices[i]
             if op == "swap_unicode_confusables":
-                index = indices[i]
-                cp = ord(self.s[index])
+                cp = ord(s[index])
                 if cp < 128:
                     asc = cp
                 else:
@@ -171,31 +169,50 @@ class String(Bytes):
                 if asc not in ASCII_TO_UNICODE:
                     continue
                 code_point = np.random.choice(list(ASCII_TO_UNICODE[asc]))
-                fmt = Choose(self.config.UNICODE_ENCODING_STYLE)
+                fmt = self.config.UNICODE_ENCODING_STYLE
                 if fmt is None:
                     cp = code_point.encode('utf-8').decode('unicode_escape')
                 else:
                     cp = fmt.format(code_point[2:4], code_point[4:6])
-                b[index] = bytes(cp,self.output_encoding)
+                b[index] = bytes(cp,self.config.STRING_OUTPUT_ENCODING)
             elif op == "insert_zerowidth_unicode":
-                index = np.random.choice(np.arange(len(b)))
+                #index = np.random.choice(np.arange(len(b)))
                 code_point = "\\u{}".format(np.random.choice(ZERO_WIDTH))
-                fmt = Choose(self.config.UNICODE_ENCODING_STYLE)
+                fmt = self.config.UNICODE_ENCODING_STYLE
                 if fmt is None:
                     cp = code_point.encode('utf-8').decode('unicode_escape')
                 else:
                     cp = fmt.format(code_point[2:4],code_point[4:6])
-                b.insert(index,bytes(cp,self.output_encoding))
+                b.insert(index,bytes(cp,self.config.STRING_OUTPUT_ENCODING))
+            elif op == "insert_json_escape_chars":
+                #index = np.random.choice(np.arange(len(b)))
+                json_escape_char = self.config.STRING_JSON_ESCAPE_CHARS
+                b.insert(index,bytes(json_escape_char,self.config.STRING_OUTPUT_ENCODING))
+            elif op == "urlencode_randomly":
+                byte = ord(b[index])
+                if byte > 127:
+                    encoding = self.config.UNICODE_ENCODING_STYLE
+                    if encoding is None:
+                        encoding = "%u{}{}"
+                    urlencoded = encoding.format(byte>>8,byte&0xff)
+                else:
+                    urlencoded = "%{}".format(byte)
+                b[index] = bytes(urlencoded,self.input_encoding)
+
+
         self.b = b''.join(b)
         return super().new_value()
 
-class RandomAscii(String):
-    charset = {chr(i):1. for i in range(128)}
+class JSONString(String):
+    def new_value(self):
+        ret = super().new_value()
+        #todo: implement this
+
+class _RandomString(String):
+    charset = NotImplemented
     argspec = (
         ("length",),
-        (
-            ("output_encoding" , "utf-8"),
-        )
+        ()
     )
 
     def new_value(self):
@@ -203,23 +220,35 @@ class RandomAscii(String):
             raise Exception("Length of a RandomString object must be an int or int-representing LazyClass instance.")
         self.input_encoding = "ascii"
         length = self.length
-        length_strictness = self.config.RANDOMSTRING_STRICTNESS
+        length_strictness = self.config.RANDOMSTRING_LENGTH_STRICTNESS
         if length_strictness < 1.0:
+            maxlength = self.config.RANDOMSTRING_MAXLENGTH_MULTIPLIER*length
             bitnum = 0
-            while 2**bitnum < 2*length:
+            while 2**bitnum <= maxlength:
                 bitnum += 1
-            length = UInt(bitnum,length,length_strictness)
+            with self.config.set("INTEGER_STRICTNESS",length_strictness):
+                length = UInt(bitnum,length).value
         chars = list(self.charset.keys())
         weights = np.array(list(self.charset.values()))
         weights /= sum(weights)
-        self.s = "".join(list(np.random.choice(chars,length,p=weights)))
+        self.s = b''.join(list([bytes(cp,self.config.STRING_OUTPUT_ENCODING) for cp in np.random.choice(chars,length,p=weights)]))
         return String.new_value(self)
 
+class RandomAscii(_RandomString):
+    charset = {chr(i):1. for i in range(128)}
 
-class RandomPrintableAscii(RandomAscii):
+class RandomAsciiWhitespace(_RandomString):
+    charset = {
+        chr(0x20) : 1.0,
+        chr(0x09) : 1.0,
+        chr(0x0a) : 1.0,
+        chr(0x0d) : 1.0
+    }
+
+class RandomPrintableAscii(_RandomString):
     charset = {chr(i):1. for i in range(0x20,0x7d)}
 
-class RandomUrlChars(RandomAscii):
+class RandomUrlChars(_RandomString):
     # From RFC 3986 section 2
     gen_delims = {c:1. for c in ":/?#[]@"}
     sub_delims = {c:1. for c in "!$&'()*+,;="}
@@ -253,12 +282,4 @@ def RepeatAboutNTimes(n):
         return False
     n *= -(Config.INNOVATION_STRICTNESS-1)
     return bool(int(random()*(n+1)))
-
-def Choose(items,weights=None):
-    if isinstance(items,dict):
-        itemdict = items
-        items = np.array(list(itemdict.keys()))
-        weights = np.array(list(itemdict.values()))
-        weights /= sum(weights)
-    return np.random.choice(items,p=weights)
 

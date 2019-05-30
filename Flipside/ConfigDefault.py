@@ -24,19 +24,31 @@ BYTES_STRICTNESS = 1.0
 # will be passed as the first format string argument, and the second byte
 # second. A few common variants:
 UNICODE_ENCODING_STYLE = {
-    None : 1.0,      # Encode code point into output encoding
-    "U+{}{}" : 1.0,  # JavaScript
-    "\\u{}{}" : 1.0, # Python
-    "%u{}%u{}" : 1.0 # URL (deprecated)
+    None : 1.0,       # Encode code point into output encoding
+    "U+{}{}" : 1.0,   # JavaScript
+    "\\u{}{}" : 1.0,  # Python
+    "%u{}%u{}" : 1.0, # URL (deprecated)
+    "%u{}{}" : 1.0    # IIS
+}
+STRING_OUTPUT_ENCODING = {
+    "utf-8" : 1.0
 }
 STRING_STRICTNESS = 1.0
+STRING_JSON_ESCAPE_CHARS = [
+    "\\b", "\\f", "\\n", "\\r", "\\t", "\\\"", "\\\\"
+]
 STRING_OPERATIONS = {
     "swap_unicode_confusables" : 1.0,
     "insert_zerowidth_unicode" : 1.0,
-    "remove_randomly" : 1.0
+    "insert_json_escape_chars" : 1.0,
+    "remove_randomly" : 1.0,
+    "urlencode_randomly" : 1.0
+    # "insert_invalid_unicode" : 1.0 # todo
 }
 
-RANDOMSTRING_STRICTNESS = 1.0
+RANDOMSTRING_LENGTH_STRICTNESS = 1.0
+RANDOMSTRING_MAXLENGTH_MULTIPLIER = 2
+RANDOMSTRING_CHARSET_STRICTNESS = 1.0
 
 
 ############# Global settings #############
