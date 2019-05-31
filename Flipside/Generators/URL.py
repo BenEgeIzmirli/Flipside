@@ -62,11 +62,9 @@ def try_parse_urls(self,value):
     else:
         url = None
     if url is not None and url.netloc:
-        url = _URL(pr=url)
-        url.generate()
-        url = url.dataobj.tobytes()
-        with Config.set("BYTES_STRICTNESS",1.0):
-            self["value"] = Bytes(bytes(quote(url),"utf-8"))
+        # self["value"] = _URL(pr=url)
+        # self["value"] = URLString(self["value"])
+        self["value"] = URLString("https://google.com/")
     else:
         self["value"] = String(value) if value is not None else RandomUrlChars(UInt(3,1,MAXVAL,lean=-1))
 

@@ -190,7 +190,7 @@ class TestRegion(TestCase):
                 RANDOMSTRING_LENGTH_STRICTNESS = 0.
                 RANDOMSTRING_MAXLENGTH_MULTIPLIER = 100
 
-            testparseresult = urlparse("https://google.com")
+            testparseresult = urlparse("https://google.com?test=https%3A%2F%2Fgoogle.com%2F%0A")
 
             for i in range(10):
                 url = URL(pr=testparseresult)

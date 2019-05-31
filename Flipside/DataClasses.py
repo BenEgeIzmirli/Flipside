@@ -129,11 +129,12 @@ class Bytes(DataClass):
         if self.config.BYTES_STRICTNESS == 1.0:
             return self.b
         b = bytearray(self.b)
-        indices = np.arange(len(b))
-        np.random.shuffle(indices)
-        newvals = np.random.randint(0,256,int(len(b)*(-(self.config.BYTES_STRICTNESS-1))/2))
-        for i in range(len(newvals)):
-            b[indices[i]] = newvals[i]
+        # indices = np.arange(len(b))
+        # np.random.shuffle(indices)
+        # newvals = np.random.randint(0,256,int(len(b)*(-(self.config.BYTES_STRICTNESS-1))/2))
+        # for i in range(len(newvals)):
+        for index in ModificationIndices(len(b),self.config.BYTES_STRICTNESS):
+            b[index] = np.random.randint(0,256)
         return bytes(b)
 
 class String(Bytes):
@@ -189,24 +190,94 @@ class String(Bytes):
                 json_escape_char = self.config.STRING_JSON_ESCAPE_CHARS
                 b.insert(index,bytes(json_escape_char,self.config.STRING_OUTPUT_ENCODING))
             elif op == "urlencode_randomly":
-                byte = ord(b[index])
-                if byte > 127:
+                byteint = ord(b[index])
+                byte = "{:0>4}".format(hex(byteint)[2:])
+                if byteint > 127:
                     encoding = self.config.UNICODE_ENCODING_STYLE
                     if encoding is None:
                         encoding = "%u{}{}"
-                    urlencoded = encoding.format(byte>>8,byte&0xff)
+                    urlencoded = encoding.format(byte[:2],byte[2:])
                 else:
-                    urlencoded = "%{}".format(byte)
+                    urlencoded = "%{}".format(byte[2:])
                 b[index] = bytes(urlencoded,self.input_encoding)
 
 
         self.b = b''.join(b)
         return super().new_value()
 
-class JSONString(String):
+class _EscapedString(String):
+    def filter_rule(self,charord):
+        raise NotImplemented
+    def escape(self,charord):
+        raise NotImplemented
     def new_value(self):
-        ret = super().new_value()
-        #todo: implement this
+        original = super().new_value()
+
+        valid_escape_indices = []
+        invalid_escape_indices = []
+        for i,c in enumerate(original):
+            if self.filter_rule(c):
+                valid_escape_indices.append(i)
+            else:
+                invalid_escape_indices.append(i)
+
+        shuffled_valid_indices = [
+            valid_escape_indices[index] for index in ModificationIndices(
+                len(valid_escape_indices),
+                -self.config.ESCAPEDSTRING_STRICTNESS
+            )
+        ]
+        shuffled_invalid_indices = [
+            invalid_escape_indices[index] for index in ModificationIndices(
+                len(invalid_escape_indices),
+                self.config.ESCAPEDSTRING_STRICTNESS
+            )
+        ]
+
+        ret = []
+        all_escape_indices = set(shuffled_valid_indices+shuffled_invalid_indices)
+        print(all_escape_indices)
+        for index in range(len(original)):
+            if index in all_escape_indices:
+                ret.append(self.escape(original[index]))
+            else:
+                ret.append(bytes(chr(original[index]),self.config.STRING_OUTPUT_ENCODING))
+        print(ret)
+        return b''.join(ret)
+
+class JSONString(_EscapedString):
+    escaped_chars = {
+        0x22 : b"\\\"",
+        0x5c : b"\\\\",
+        0x2f : b"\\/",
+        0x08 : b"\\b",
+        0x0c : b"\\f",
+        0x0a : b"\\n",
+        0x0d : b"\\r",
+        0x09 : b"\\t"
+    }
+    def filter_rule(self,charord):
+        return charord in self.escaped_chars
+
+    def escape(self,charord):
+        if charord in self.escaped_chars:
+            return self.escaped_chars[charord]
+        return bytes(charord,self.config.STRING_OUTPUT_ENCODING)
+
+# https://tools.ietf.org/html/rfc3986#page-12
+class URLString(_EscapedString):
+    nums = {ord(c) for c in "0123456789"}
+    uppers = {c for c in range(0x41,0x5b)}
+    lowers = {c for c in range(0x61,0x7b)}
+    unreserved = nums | uppers | lowers | {ord('-'),ord('.'),ord('_'),ord('~')}
+
+    def filter_rule(self,charord):
+        return charord not in self.unreserved
+    def escape(self,charord):
+        charhex = "{:0>4}".format(hex(charord)[2:])
+        if charord<128:
+            return bytes("%{}".format(charhex[2:]),'ascii')
+        return bytes("%{}%{}".format(charhex[:2],charhex[2:]),'ascii')
 
 class _RandomString(String):
     charset = NotImplemented
