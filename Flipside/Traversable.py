@@ -51,9 +51,19 @@ class TraversableList(defaultdict):
         defaultdict.__init__(self, TraversableFactory)
 
     def remove(self,index):
+        # print("removing {}".format(index))
         if index not in self.keys():
             raise IndexError(str(index))
+        # print({k:v for k,v in self.items()})
         del self[index]
+        # print({k:v for k,v in self.items()})
+        # if len(self):
+        #     i = index
+        #     m = max(self.keys())
+        #     while i < m-1:
+        #         self[i] = self[i+1]
+        #         i += 1
+        #     del self[i]
 
     def __getitem__(self, tag):
         if tag == None: # Indeterminate indexing, adding a sequential element
@@ -87,6 +97,9 @@ class Traversable(defaultdict):
         self.order.remove(child.token)
         travlist = super(defaultdict,self).__getitem__(child.token.tag)
         travlist.remove(child.token.index)
+        if not len(travlist):
+            super(defaultdict,self).__delitem__(child.token.tag)
+        child.parent = None
 
     def root(self):
         ret = self
@@ -175,14 +188,14 @@ class Traversable(defaultdict):
             node = newnode
             # if node.parent is None:
             #     raise Exception("No assignment allowed to the root node. (key={})".format(key))
-            if token.tag in self.keys():
-                nodelist = super(defaultdict,node).__getitem__(token.tag)
-                del nodelist
+            # if token.tag in self.keys():
+            #     nodelist = super(defaultdict,node).__getitem__(token.tag)
+            #     del nodelist
             nodelist = super(defaultdict,node).__getitem__(token.tag)
             nodelist[token.index] = value
             value.parent = node
+            value.token = token
             node = value
-            node.token = token
         else:
             node.data = value
             node.phantom = False

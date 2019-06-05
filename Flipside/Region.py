@@ -1,10 +1,11 @@
-from Flipside.Traversable import Traversable
+from Flipside.Traversable import Traversable, Token
 from Flipside.Data import Data
 from Flipside.LazyClass import *
-from Flipside.DataClasses import Empty,Choose,UInt
+from Flipside.DataClasses import UInt,Bytes
 from Flipside.MagicMethods import IOPS_TO_OPS
 from Flipside.Config import Config
 from Flipside.Stats import *
+import logging
 import sys
 import random
 
@@ -108,6 +109,16 @@ class Node(LazyWrapper,metaclass=NodeMeta):
 #             attrs["flip"] = attrs["flip"].__globals__["flip"]
 #         return type.__new__(mcs,name,bases,attrs)
 
+# By subclassing Bytes instead of LazyClass, we utilize Bytes as a
+# BaseClass, allowing Xref objects to masquerade as Bytes objects
+# and be added to Data objects.
+class Xref(Bytes):
+    __is_xref_object__ = True
+    argspec = (("region",),())
+    def new_value(self):
+        self.region.generate()
+        return self.region.dataobj.tobytes()
+
 class RegionTraversable(Traversable):
     def _getdata(self):
         return self._data
@@ -122,7 +133,8 @@ class RegionTraversable(Traversable):
         ret.token = None if self.token is None else self.token.deepcopy()
         ret.phantom = self.phantom
         ret.expired = self.expired
-        ret.data = self.data.deepcopy()
+        if self.data is not None:
+            ret.data = self.data.deepcopy()
         return ret
 
 class RegionMeta(type):
@@ -162,6 +174,15 @@ class RegionMeta(type):
         return trace_wrapper
 
 class Region(metaclass=RegionMeta):
+    # Because of Python's import system, I can't do isinstance(obj,Region) in
+    # the LazyClass.py file. So, instead of that, I just check for the presence
+    # of this flag instead.
+    __is_region_object__ = True
+
+    # Again, Python's import system sucks so I have to do this to pass the Xref
+    # class definition over to the LazyClass module.
+    __xref_class__ = Xref
+
     def __new__(cls,*args,**kwargs):
         if not hasattr(cls,"tree"):
             cls.tree = RegionTraversable()
@@ -243,6 +264,7 @@ class Region(metaclass=RegionMeta):
             trav = all_nodes[trav_index]
             op = self.config.TREE_MANGLE_OPERATIONS
             if op == "move_swap":
+                logging.debug("move_swap")
                 if len(all_nodes) == 1:
                     continue
                 swap = trav
@@ -254,14 +276,19 @@ class Region(metaclass=RegionMeta):
                 trav_order_index = trav_parent.order.index(trav.token)
                 swap_parent.remove(swap)
                 trav_parent.remove(trav)
+                swap.token = Token(swap.token.tag+":")#+str(swap_order_index))
+                trav.token = Token(trav.token.tag+":")#+str(trav_order_index))
                 swap_parent[trav.token.tag + ":"] = trav
                 trav_parent[swap.token.tag + ":"] = swap
-                swap_parent.order.insert(swap_order_index,swap_parent.order[-1])
-                trav_parent.order.insert(trav_order_index,trav_parent.order[-1])
-                del swap_parent.order[-1]
-                del trav_parent.order[-1]
+                del swap_parent.order[swap_parent.order.index(trav.token)]
+                del trav_parent.order[trav_parent.order.index(swap.token)]
+                swap_parent.order.insert(swap_order_index,trav.token)
+                trav_parent.order.insert(trav_order_index,swap.token)
+                swap.parent = trav_parent
+                trav.parent = swap_parent
 
             elif op == "move_randomly":
+                logging.debug("move_randomly")
                 if len(all_nodes) == 1:
                     continue
                 trav_parent = trav.parent
@@ -274,6 +301,7 @@ class Region(metaclass=RegionMeta):
                     del new_parent.order[-1]
 
             elif op == "duplicate_consecutive":
+                logging.debug("duplicate_consecutive")
                 trav_parent = trav.parent
                 trav_index = trav_parent.order.index(trav.token)
                 do_update = trav_index != len(trav_parent.order)-1
@@ -285,6 +313,7 @@ class Region(metaclass=RegionMeta):
                         del trav_parent.order[-1]
 
             elif op == "duplicate_randomly":
+                logging.debug("duplicate_randomly")
                 for i in range(UInt(4,lean=-1)):
                     newtrav = trav.deepcopy()
                     new_parent = body_nodes[random.randint(0,len(body_nodes)-1)]
@@ -294,6 +323,7 @@ class Region(metaclass=RegionMeta):
                         new_parent.order.insert(new_index,new_parent.order[-1])
                         del new_parent.order[-1]
             elif op == "remove_randomly":
+                logging.debug("remove_randomly")
                 trav.parent.remove(trav)
                 del all_nodes[trav_index]
             else:

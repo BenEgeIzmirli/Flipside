@@ -115,9 +115,7 @@ def Len(thing):
 class Bytes(DataClass):
     argspec = (
         ("b",),
-        (
-            ("strict" , None),
-        )
+        ()
     )
 
     def new_value(self):
@@ -236,16 +234,15 @@ class _EscapedString(String):
 
         ret = []
         all_escape_indices = set(shuffled_valid_indices+shuffled_invalid_indices)
-        print(all_escape_indices)
         for index in range(len(original)):
             if index in all_escape_indices:
                 ret.append(self.escape(original[index]))
             else:
                 ret.append(bytes(chr(original[index]),self.config.STRING_OUTPUT_ENCODING))
-        print(ret)
-        return b''.join(ret)
+        self.s = b''.join(ret)
+        return super().new_value()
 
-class JSONString(_EscapedString):
+class JsonEncodedString(_EscapedString):
     escaped_chars = {
         0x22 : b"\\\"",
         0x5c : b"\\\\",
@@ -265,7 +262,7 @@ class JSONString(_EscapedString):
         return bytes(charord,self.config.STRING_OUTPUT_ENCODING)
 
 # https://tools.ietf.org/html/rfc3986#page-12
-class URLString(_EscapedString):
+class UrlEncodedString(_EscapedString):
     nums = {ord(c) for c in "0123456789"}
     uppers = {c for c in range(0x41,0x5b)}
     lowers = {c for c in range(0x61,0x7b)}
@@ -303,7 +300,7 @@ class _RandomString(String):
         weights = np.array(list(self.charset.values()))
         weights /= sum(weights)
         self.s = b''.join(list([bytes(cp,self.config.STRING_OUTPUT_ENCODING) for cp in np.random.choice(chars,length,p=weights)]))
-        return String.new_value(self)
+        return super().new_value()
 
 class RandomAscii(_RandomString):
     charset = {chr(i):1. for i in range(128)}

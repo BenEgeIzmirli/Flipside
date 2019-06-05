@@ -31,8 +31,8 @@ import numpy as np
 #      string of length N and S=0.95. Ideally, if N=5, this would result in only
 #      one or two of the characters being modified, sometimes. If N=1000000, I
 #      would still only want a few of the characters to be modified!!! Because,
-#      if Unicode breaks the parsing logic of this string, then a few Unicode
-#      characters will be more than enough.
+#      for example, if Unicode breaks the parsing logic of this string, then a
+#      few Unicode characters will be more than enough.
 #
 # Based on the points above, here is the solution I've designed:
 #    - T(s) = -(s-1)/2, such that s=1 maps to 0 and s=-1 maps to 1.
@@ -59,16 +59,25 @@ def ModificationProbability(num_elements,strictness,S_ref=0.9,M_ref=5):
     assert strictness >= -1 and strictness <= 1
     S = strictness
     N = num_elements
+    if N == 0:
+        return 0
     if S == 1.:
         return 0.
     if S == -1.:
         return 1.
-    C = (M_ref*N)/(((1/-(S_ref-1)/2)*M_ref-1)+N)
-    K = -np.log((N/C)-1)/np.tan(-S_ref*np.pi/2)
+    # optimize for the most common case
+    if S_ref == 0.9 and M_ref == 5:
+        C = 5*N/(19+N)
+        K = np.log((N/C)-1)/6.313751514675041
+    else:
+        C = (M_ref*N)/(((1/-(S_ref-1)/2)*M_ref-1)+N)
+        K = -np.log((N/C)-1)/np.tan(-S_ref*np.pi/2)
     return 1/(1+np.exp(-np.tan(-S*np.pi/2)*K))
 
 
 def ModificationCount(num_elements,strictness,S_ref=0.9,M_ref=5):
+    if num_elements == 0:
+        return 0
     P = ModificationProbability(num_elements,strictness,S_ref,M_ref)
     if P == 0.:
         return 0
@@ -77,6 +86,8 @@ def ModificationCount(num_elements,strictness,S_ref=0.9,M_ref=5):
     return np.random.binomial(num_elements,P)
 
 def ModificationIndices(num_elements,strictness,S_ref=0.9,M_ref=5):
+    if num_elements == 0:
+        return np.array([])
     count = ModificationCount(num_elements,strictness,S_ref,M_ref)
     indices = np.arange(num_elements)
     np.random.shuffle(indices)

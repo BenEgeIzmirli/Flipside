@@ -43,10 +43,11 @@ class URLHost(Region):
             self["port"] = URLHost_Port()
 
 class URLPath_Segment(Region):
+    RANDOMSTRING_LENGTH_STRICTNESS = 0.
     # pathname should be a string.
     def flip(self,pathname=None):
         self["delimiter"] = String("/")
-        self["path"] = RandomUrlChars(UInt(5,1,MAXVAL,lean=-1)) if pathname is None else String(pathname)
+        self["path"] = RandomUrlChars(10) if pathname is None else String(pathname)
 
 class URLPath(Region):
     # known_paths should be a list of strings.
@@ -55,19 +56,6 @@ class URLPath(Region):
             self["segment:"] = URLPath_Segment(path)
         while RepeatAboutNTimes(1):
             self["segment:"] = URLPath_Segment()
-
-def try_parse_urls(self,value):
-    if value is not None:
-        url = urlparse(unquote(value))
-    else:
-        url = None
-    if url is not None and url.netloc:
-        # self["value"] = _URL(pr=url)
-        # self["value"] = URLString(self["value"])
-        self["value"] = URLString("https://google.com/")
-    else:
-        self["value"] = String(value) if value is not None else RandomUrlChars(UInt(3,1,MAXVAL,lean=-1))
-
 
 class URLQuery_Parameters(Region):
     # name and value should be strings.
@@ -109,9 +97,11 @@ class URLFragment(Region):
             self["parameter:"] = URLFragment_Parameters(first=first)
             first = False
 
-
 class BaseURLClass(Region):
     def flip(self, scheme="", login=[], host=[], path=[], query={}, fragment={},pr=None):
+        global urlclass
+        if type(self) != BaseURLClass:
+            urlclass = type(self)
         if pr is not None:
             if scheme is not None:
                 scheme = pr.scheme or None
@@ -148,3 +138,16 @@ class BaseURLClass(Region):
 
 class _URL(BaseURLClass):
     pass
+
+urlclass = _URL
+
+def try_parse_urls(self,value):
+    global urlclass
+    if value is not None:
+        url = urlparse(unquote(value))
+    else:
+        url = None
+    if url is not None and url.netloc:
+        self["value"] = UrlEncodedString(_URL(pr=url))
+    else:
+        self["value"] = String(value) if value is not None else RandomUrlChars(UInt(3,1,MAXVAL,lean=-1))

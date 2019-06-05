@@ -23,6 +23,28 @@ class LazyClassMeta(type):
             _attrname = "_{}".format(attrname)
 
             def setter(self, newval):
+                # Typically, referencing nodes in the tree will return a Node object,
+                # so something like UrlEncodedString(self["url"]) will work fine because
+                # self["url"] returns a Node. On the other hand, UrlEncodedString(MyUrl())
+                # (where MyUrl is a Region subclass defining some custom URL) will not
+                # work unless we explicitly wrap the Region object in a Bytes object.
+                # To this end, the Xref class allows cross-references between two Nodes.
+                #
+                # Region objects are passed to LazyWrapper instances by the framework,
+                # as part of internal stuff. On the other hand, it is expected that
+                # users should be able to pass Region objects to DataClass objects.
+                # As a result, we want to wrap all Region objects passed to DataClass
+                # objects with the Xref class.
+                if isinstance(self,DataClass):
+                    # To avoid infinite recursion, we don't want to do this cast if
+                    # we are in an Xref object.
+                    if not hasattr(self,"__is_xref_object__"):
+                        # Region objects will only be passed as an argument to a DataClass
+                        # instance if it is initialized anonymously, without being integrated
+                        # into a greater tree using __setitem__. Therefore, we use an Xref
+                        # object, to integrate the data from a separate tree into this tree.
+                        if hasattr(newval,"__is_region_object__"): #if isinstance(newval,Region):
+                            newval = newval.__xref_class__(newval) #Xref(newval)
                 if isinstance(newval, LazyClass):
                     self.dependencies[attrname] = newval
                 elif attrname in self.dependencies:
@@ -208,11 +230,29 @@ class LazyClass(metaclass=LazyClassMeta):
         raise NotImplementedError()
 
 
+# If the user tries to do something like String("A")+UInt(8), then the framework
+# should raise an error. It would be possible to explicitly prevent adding any
+# LazyClass objects that do not share the same class, but then it would prevent
+# the user from doing something like String("A")+RandomAscii(5). The framework
+# needs a way to identify that both String and RandomAscii are compatible, since
+# they are both subclasses of Bytes and therefore can be combined, while
+# recognizing that String and UInt are incompatible since their closest common
+# parent class is not one that can be added to a Data object.
+#
+# The solution I've adopted is to create a LazyWrapper class, which implements
+# a masquerade() function. When two LazyClass objects are combined using addition
+# or whatever, the output is an Op object, which is an instance of LazyWrapper.
+# All of the operands are recursively checked for type compatibility. Base types
+# are specified using the BaseClass decorator below.
 class LazyWrapper(LazyClass):
     def __init__(self,*args,**kwargs):
         self.baseclass = None
         super().__init__(*args,**kwargs)
 
+    # A LazyWrapper is meant to transparently represent the objects it contains.
+    # The main use for this is the Op class, which does an operation between
+    # DataClass objects. This masquerade() function ensures that LazyWrapper does
+    # not contain objects with BaseClasses that do not mix.
     def masquerade(self,wrapper=None):
         wrapper = self if wrapper is None else wrapper
         for depname,dep in self.dependencies.items():
@@ -230,6 +270,11 @@ class LazyWrapper(LazyClass):
                         raise Exception("DataClass of type {} does not mix with DataClasses of generic type {}".format(type(dep), self.baseclass))
             dep.masquerade(wrapper)
 
+# Use this function as a decorator to a DataClass subclass to specify that
+# instances of this class can be logically combined with any instances of
+# its subclasses, provided that no intermediate class on the inheritance
+# chain between this class and the subclass in question has also used the
+# BaseClass decorator.
 def BaseClass(cls):
     cls.is_baseclass = cls.__mro__[1] is DataClass
     return cls
