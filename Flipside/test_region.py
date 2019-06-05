@@ -182,7 +182,7 @@ class TestRegion(TestCase):
             STRING_STRICTNESS = 0.95
             UNICODE_ENCODING_STYLE = "\\u{}{}"
             INNOVATION_STRICTNESS = 0.8
-            TREE_MANGLE_STRICTNESS = 0.7
+            TREE_MANGLE_STRICTNESS = 0.5
 
             RANDOMSTRING_LENGTH_STRICTNESS = 0.
             RANDOMSTRING_MAXLENGTH_MULTIPLIER = 100
@@ -190,10 +190,9 @@ class TestRegion(TestCase):
         testparseresult = urlparse("https://google.com?test=https%3A%2F%2Fgoogle.com%2F%0A")
 
         for i in range(10):
-            with Config.set("TREE_MANGLE_STRICTNESS",0.5):
-                url = URL(pr=testparseresult)
-                url.generate()
-                print(url.dataobj.tobytes())
+            url = URL(pr=testparseresult)
+            url.generate()
+            print(url.dataobj.tobytes())
 
     def test_config_scoping(self):
         class MySubRegion(Region):

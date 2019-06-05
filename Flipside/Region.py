@@ -140,9 +140,6 @@ class RegionTraversable(Traversable):
 class RegionMeta(type):
     def __new__(mcs,name,bases,attrs):
         mcs.process_configvars(attrs)
-        # for name,attr in attrs.items():
-        #     if callable(attr):
-        #         attrs[name] = mcs.trace(name,attr)
         return type.__new__(mcs,name,bases,attrs)
 
     @staticmethod
@@ -230,16 +227,17 @@ class Region(metaclass=RegionMeta):
         elif not isinstance(newvalue,LazyClass):
             raise Exception("Values must either be a Region object or a LazyClass object.")
 
-    def do_flip(self):
+    def do_flip(self,mangle=False):
         original_config = {name:getattr(Config,name) for name in self.config_delta}
         Config.sync(self.config_delta)
         self.config = Config.freeze()
         self.flip(*self.flip_args,**self.flip_kwargs)
+        if mangle:
+            self.mangle()
         Config.sync(original_config)
 
     def generate(self):
-        self.do_flip()
-        self.mangle()
+        self.do_flip(True)
 
     def flip(self,*args,**kwargs):
         raise NotImplementedError()
