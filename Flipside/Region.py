@@ -5,6 +5,7 @@ from Flipside.DataClasses import UInt,Bytes
 from Flipside.MagicMethods import IOPS_TO_OPS
 from Flipside.Config import Config
 from Flipside.Stats import *
+from Flipside.Interfaces import Deepcopiable
 import logging
 import sys
 import random
@@ -245,11 +246,11 @@ class Region(metaclass=RegionMeta):
     def mangle(self):
         if self.config.TREE_MANGLE_STRICTNESS == 1.0:
             return
-        all_nodes = self.tree.traverse(True)
+        all_nodes = self.tree.traverse(True,True)
         if not len(all_nodes):
             return
         leaf_nodes = []
-        body_nodes = [self.tree]
+        body_nodes = []
         for trav in all_nodes:
             if trav.is_leaf():
                 leaf_nodes.append(trav)
@@ -270,6 +271,8 @@ class Region(metaclass=RegionMeta):
                     swap = all_nodes[random.randint(0,len(all_nodes)-1)]
                 swap_parent = swap.parent
                 trav_parent = trav.parent
+                if swap_parent is None or trav_parent is None:
+                    continue
                 swap_order_index = swap_parent.order.index(swap.token)
                 trav_order_index = trav_parent.order.index(trav.token)
                 swap_parent.remove(swap)
@@ -290,6 +293,8 @@ class Region(metaclass=RegionMeta):
                 if len(all_nodes) == 1:
                     continue
                 trav_parent = trav.parent
+                if trav_parent is None:
+                    continue
                 new_parent = body_nodes[random.randint(0,len(body_nodes)-1)]
                 new_index = random.randint(0,len(new_parent.order))
                 trav_parent.remove(trav)
@@ -301,6 +306,8 @@ class Region(metaclass=RegionMeta):
             elif op == "duplicate_consecutive":
                 logging.debug("duplicate_consecutive")
                 trav_parent = trav.parent
+                if trav_parent is None:
+                    continue
                 trav_index = trav_parent.order.index(trav.token)
                 do_update = trav_index != len(trav_parent.order)-1
                 for i in range(UInt(4,lean=-1)):
@@ -312,6 +319,8 @@ class Region(metaclass=RegionMeta):
 
             elif op == "duplicate_randomly":
                 logging.debug("duplicate_randomly")
+                if trav.parent is None:
+                    continue
                 for i in range(UInt(4,lean=-1)):
                     newtrav = trav.deepcopy()
                     new_parent = body_nodes[random.randint(0,len(body_nodes)-1)]
@@ -322,6 +331,8 @@ class Region(metaclass=RegionMeta):
                         del new_parent.order[-1]
             elif op == "remove_randomly":
                 logging.debug("remove_randomly")
+                if trav.parent is None:
+                    continue
                 trav.parent.remove(trav)
                 del all_nodes[trav_index]
             else:

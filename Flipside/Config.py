@@ -66,7 +66,7 @@ class _Config(type("_ConfigSuper",(object,),properties)):
                 setattr(self.configobj,self.configname,self.oldval)
         return temp_set(self,configname,newval)
 
-
+# make Config into a global singleton (may or may not be necessary........)
 if "FlipsideConfigModule" not in dir(builtins):
     builtins.FlipsideConfigModule = _Config()
 Config = builtins.FlipsideConfigModule

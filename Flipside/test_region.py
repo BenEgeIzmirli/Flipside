@@ -194,6 +194,25 @@ class TestRegion(TestCase):
             url.generate()
             print(url.dataobj.tobytes())
 
+    def test_JSON_spec(self):
+        from Flipside.Generators.JSON import JSON_object
+        class _JSON_object(JSON_object):
+            STRING_STRICTNESS = 0.9
+            TREE_MANGLE_STRICTNESS = 0.97
+            TREE_MANGLE_OPERATIONS = {
+                "move_swap": 0.0,
+                "move_randomly": 0.0,
+
+                "duplicate_consecutive": 1.0,
+                "duplicate_randomly": 1.0,
+
+                "remove_randomly": 1.0
+            }
+        for i in range(10):
+            j = _JSON_object({"publisherDomain":"casabatest.com"})
+            j.generate()
+            print(j.dataobj.tobytes())
+
     def test_config_scoping(self):
         class MySubRegion(Region):
             INTEGER_STRICTNESS = -1

@@ -221,8 +221,10 @@ class Traversable(defaultdict):
                     ret.append(trav)
         return ret
 
-    def traverse(self, ordered=False):
+    def traverse(self, ordered=False, include_body_nodes=False):
         ret = []
+        if include_body_nodes:
+            ret.append(self)
         for trav in self.children(ordered):
             if trav.is_leaf():
                 ret.append(trav)

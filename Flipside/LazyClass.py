@@ -1,6 +1,7 @@
 from Flipside.Exceptions import *
 from Flipside.MagicMethods import *
 from Flipside.Config import Config
+from Flipside.Interfaces import Deepcopiable
 
 class UnspecifiedPositionalParameter:
     pass
@@ -95,7 +96,7 @@ class LazyClassMeta(type):
         return do_now
 
 
-class LazyClass(metaclass=LazyClassMeta):
+class LazyClass(Deepcopiable,metaclass=LazyClassMeta):
     argspec = ((), ())
 
     def __new__(cls,*args,**kwargs):
@@ -151,7 +152,7 @@ class LazyClass(metaclass=LazyClassMeta):
     def deepcopy(self):
         args = [getattr(self, "_"+argname) for argname in self.argspec[0]]
         kwargs = [(argname,getattr(self, "_"+argname)) for argname,v in self.argspec[1]]
-        args = [arg.deepcopy() if isinstance(arg,LazyClass) else arg for arg in args]
+        args = [arg.deepcopy() if isinstance(arg,Deepcopiable) else arg for arg in args]
         kwargs = {name:(v.deepcopy() if isinstance(v,LazyClass) else v) for name,v in kwargs}
         return self.__class__(*args,**kwargs)
 

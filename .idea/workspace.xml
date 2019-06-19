@@ -3,9 +3,19 @@
   <component name="ChangeListManager">
     <list default="true" id="e2c4717d-4136-4d5c-99c3-0f7287be9a08" name="Default Changelist" comment="">
       <change afterPath="$USER_HOME$/Anaconda3/Lib/site-packages/PyTrace/__init__.py" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/Flipside/Generators/JSON.py" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/Flipside/Interfaces.py" afterDir="false" />
       <change beforePath="$USER_HOME$/Anaconda3/Lib/site-packages/PyTrace/Tracer.py" beforeDir="false" afterPath="$USER_HOME$/Anaconda3/Lib/site-packages/PyTrace/Tracer.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Flipside/Config.py" beforeDir="false" afterPath="$PROJECT_DIR$/Flipside/Config.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Flipside/ConfigDefault.py" beforeDir="false" afterPath="$PROJECT_DIR$/Flipside/ConfigDefault.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Flipside/Data.py" beforeDir="false" afterPath="$PROJECT_DIR$/Flipside/Data.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Flipside/LazyClass.py" beforeDir="false" afterPath="$PROJECT_DIR$/Flipside/LazyClass.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Flipside/MagicMethods.py" beforeDir="false" afterPath="$PROJECT_DIR$/Flipside/MagicMethods.py" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/Flipside/Region.py" beforeDir="false" afterPath="$PROJECT_DIR$/Flipside/Region.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Flipside/Traversable.py" beforeDir="false" afterPath="$PROJECT_DIR$/Flipside/Traversable.py" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/Flipside/test_region.py" beforeDir="false" afterPath="$PROJECT_DIR$/Flipside/test_region.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/flipside.ipynb" beforeDir="false" afterPath="$PROJECT_DIR$/flipside.ipynb" afterDir="false" />
     </list>
     <option name="EXCLUDED_CONVERTED_TO_IGNORED" value="true" />
     <option name="SHOW_DIALOG" value="false" />
@@ -17,14 +27,14 @@
     <favorites_list name="Flipside" />
   </component>
   <component name="FileEditorManager">
-    <splitter split-orientation="horizontal" split-proportion="0.49141347">
+    <splitter split-orientation="horizontal" split-proportion="0.31288344">
       <split-first>
         <leaf SIDE_TABS_SIZE_LIMIT_KEY="300">
           <file pinned="false" current-in-tab="false">
             <entry file="file://$PROJECT_DIR$/Flipside/DataClasses.py">
               <provider selected="true" editor-type-id="text-editor">
-                <state relative-caret-position="-167">
-                  <caret line="302" column="33" lean-forward="true" selection-start-line="302" selection-start-column="33" selection-end-line="302" selection-end-column="33" />
+                <state relative-caret-position="5049">
+                  <caret line="302" column="33" selection-start-line="302" selection-start-column="33" selection-end-line="302" selection-end-column="33" />
                   <folding>
                     <element signature="e#0#32#0" expanded="true" />
                   </folding>
@@ -35,7 +45,7 @@
           <file pinned="false" current-in-tab="false">
             <entry file="file://$PROJECT_DIR$/Flipside/Generators/URL.py">
               <provider selected="true" editor-type-id="text-editor">
-                <state relative-caret-position="-606">
+                <state relative-caret-position="1632">
                   <caret line="98" selection-start-line="98" selection-end-line="98" />
                   <folding>
                     <element signature="e#0#34#0" expanded="true" />
@@ -47,46 +57,40 @@
           <file pinned="false" current-in-tab="false">
             <entry file="file://$PROJECT_DIR$/Flipside/Data.py">
               <provider selected="true" editor-type-id="text-editor">
-                <state relative-caret-position="53">
-                  <caret line="29" column="20" selection-start-line="29" selection-start-column="20" selection-end-line="29" selection-end-column="20" />
+                <state relative-caret-position="17">
+                  <caret line="1" column="40" selection-start-line="1" selection-start-column="40" selection-end-line="1" selection-end-column="40" />
                   <folding>
                     <element signature="e#0#29#0" expanded="true" />
                   </folding>
+                </state>
+              </provider>
+            </entry>
+          </file>
+          <file pinned="false" current-in-tab="false">
+            <entry file="file://$PROJECT_DIR$/Flipside/Region.py">
+              <provider selected="true" editor-type-id="text-editor">
+                <state relative-caret-position="2516">
+                  <caret line="158" column="36" selection-start-line="158" selection-start-column="36" selection-end-line="158" selection-end-column="36" />
                 </state>
               </provider>
             </entry>
           </file>
           <file pinned="false" current-in-tab="true">
-            <entry file="file://$PROJECT_DIR$/Flipside/Region.py">
-              <provider selected="true" editor-type-id="text-editor">
-                <state relative-caret-position="-459">
-                  <caret line="141" column="37" selection-start-line="141" selection-start-column="37" selection-end-line="141" selection-end-column="37" />
-                  <folding>
-                    <element signature="e#0#44#0" expanded="true" />
-                  </folding>
-                </state>
-              </provider>
-            </entry>
-          </file>
-          <file pinned="false" current-in-tab="false">
-            <entry file="file://$PROJECT_DIR$/Flipside/Stats.py">
-              <provider selected="true" editor-type-id="text-editor">
-                <state relative-caret-position="238">
-                  <caret line="89" column="26" selection-start-line="89" selection-start-column="26" selection-end-line="89" selection-end-column="26" />
-                  <folding>
-                    <element signature="e#0#25#0" expanded="true" />
-                  </folding>
-                </state>
-              </provider>
-            </entry>
-          </file>
-          <file pinned="false" current-in-tab="false">
-            <entry file="file://$PROJECT_DIR$/Flipside/test_stats.py">
+            <entry file="file://$PROJECT_DIR$/Flipside/Interfaces.py">
               <provider selected="true" editor-type-id="text-editor">
                 <state relative-caret-position="187">
-                  <caret line="11" selection-start-line="11" selection-end-line="11" />
+                  <caret line="11" column="65" selection-start-line="11" selection-start-column="65" selection-end-line="11" selection-end-column="65" />
+                </state>
+              </provider>
+            </entry>
+          </file>
+          <file pinned="false" current-in-tab="false">
+            <entry file="file://$PROJECT_DIR$/Flipside/Generators/JSON.py">
+              <provider selected="true" editor-type-id="text-editor">
+                <state relative-caret-position="1530">
+                  <caret line="93" selection-start-line="93" selection-end-line="93" />
                   <folding>
-                    <element signature="e#0#29#0" expanded="true" />
+                    <element signature="e#0#34#0" expanded="true" />
                   </folding>
                 </state>
               </provider>
@@ -95,8 +99,8 @@
           <file pinned="false" current-in-tab="false">
             <entry file="file://$PROJECT_DIR$/Flipside/test_region.py">
               <provider selected="true" editor-type-id="text-editor">
-                <state relative-caret-position="105">
-                  <caret line="183" column="39" selection-start-line="183" selection-start-column="39" selection-end-line="183" selection-end-column="39" />
+                <state relative-caret-position="3451">
+                  <caret line="207" selection-start-line="207" selection-end-line="207" />
                   <folding>
                     <element signature="e#0#29#0" expanded="true" />
                   </folding>
@@ -105,13 +109,31 @@
             </entry>
           </file>
           <file pinned="false" current-in-tab="false">
-            <entry file="file://$PROJECT_DIR$/Flipside/test_dataclasses.py">
+            <entry file="file://$PROJECT_DIR$/testcases/case1/pch.h">
               <provider selected="true" editor-type-id="text-editor">
-                <state relative-caret-position="34">
-                  <caret line="2" lean-forward="true" selection-start-line="2" selection-end-line="3" selection-end-column="32" />
+                <state relative-caret-position="187">
+                  <caret line="11" column="3" selection-start-line="11" selection-start-column="3" selection-end-line="11" selection-end-column="3" />
+                </state>
+              </provider>
+            </entry>
+          </file>
+          <file pinned="false" current-in-tab="false">
+            <entry file="file://$PROJECT_DIR$/Flipside/test_data.py">
+              <provider selected="true" editor-type-id="text-editor">
+                <state relative-caret-position="136">
+                  <caret line="9" column="10" selection-start-line="9" selection-start-column="10" selection-end-line="9" selection-end-column="10" />
                   <folding>
                     <element signature="e#0#29#0" expanded="true" />
                   </folding>
+                </state>
+              </provider>
+            </entry>
+          </file>
+          <file pinned="false" current-in-tab="false">
+            <entry file="file://$PROJECT_DIR$/Flipside/MagicMethods.py">
+              <provider selected="true" editor-type-id="text-editor">
+                <state relative-caret-position="4777">
+                  <caret line="281" selection-start-line="281" selection-end-line="281" />
                 </state>
               </provider>
             </entry>
@@ -119,59 +141,67 @@
         </leaf>
       </split-first>
       <split-second>
-        <leaf SIDE_TABS_SIZE_LIMIT_KEY="300">
-          <file pinned="false" current-in-tab="false">
-            <entry file="file://$PROJECT_DIR$/Flipside/Config.py">
-              <provider selected="true" editor-type-id="text-editor">
-                <state relative-caret-position="832">
-                  <caret line="64" column="56" selection-start-line="64" selection-start-column="56" selection-end-line="64" selection-end-column="56" />
-                  <folding>
-                    <element signature="e#0#29#0" expanded="true" />
-                  </folding>
-                </state>
-              </provider>
-            </entry>
-          </file>
-          <file pinned="false" current-in-tab="true">
-            <entry file="file://$PROJECT_DIR$/Flipside/ConfigDefault.py">
-              <provider selected="true" editor-type-id="text-editor">
-                <state relative-caret-position="17">
-                  <caret line="51" column="25" lean-forward="true" selection-start-line="51" selection-start-column="25" selection-end-line="51" selection-end-column="25" />
-                </state>
-              </provider>
-            </entry>
-          </file>
-          <file pinned="false" current-in-tab="false">
-            <entry file="file://$PROJECT_DIR$/Flipside/LazyClass.py">
-              <provider selected="true" editor-type-id="text-editor">
-                <state relative-caret-position="680">
-                  <caret line="40" column="57" selection-start-line="40" selection-start-column="57" selection-end-line="40" selection-end-column="57" />
-                  <folding>
-                    <element signature="e#0#33#0" expanded="true" />
-                  </folding>
-                </state>
-              </provider>
-            </entry>
-          </file>
-          <file pinned="false" current-in-tab="false">
-            <entry file="file://$PROJECT_DIR$/Flipside/Traversable.py">
-              <provider selected="true" editor-type-id="text-editor">
-                <state relative-caret-position="309">
-                  <caret line="65" column="18" lean-forward="true" selection-start-line="59" selection-start-column="15" selection-end-line="65" selection-end-column="18" />
-                </state>
-              </provider>
-            </entry>
-          </file>
-          <file pinned="false" current-in-tab="false">
-            <entry file="file://$PROJECT_DIR$/Flipside/UnicodeSubstitutions.py">
-              <provider selected="true" editor-type-id="text-editor">
-                <state relative-caret-position="204">
-                  <caret line="12" selection-start-line="12" selection-end-line="12" />
-                </state>
-              </provider>
-            </entry>
-          </file>
-        </leaf>
+        <splitter split-orientation="horizontal" split-proportion="0.5">
+          <split-first>
+            <leaf SIDE_TABS_SIZE_LIMIT_KEY="300">
+              <file pinned="false" current-in-tab="true">
+                <entry file="file://$PROJECT_DIR$/Flipside/LazyClass.py">
+                  <provider selected="true" editor-type-id="text-editor">
+                    <state relative-caret-position="232">
+                      <caret line="148" column="43" selection-start-line="148" selection-start-column="43" selection-end-line="148" selection-end-column="43" />
+                      <folding>
+                        <element signature="e#0#33#0" expanded="true" />
+                      </folding>
+                    </state>
+                  </provider>
+                </entry>
+              </file>
+              <file pinned="false" current-in-tab="false">
+                <entry file="file://$PROJECT_DIR$/Flipside/Traversable.py">
+                  <provider selected="true" editor-type-id="text-editor">
+                    <state relative-caret-position="3774">
+                      <caret line="222" selection-start-line="222" selection-end-line="222" />
+                    </state>
+                  </provider>
+                </entry>
+              </file>
+              <file pinned="false" current-in-tab="false">
+                <entry file="file://$PROJECT_DIR$/Flipside/UnicodeSubstitutions.py">
+                  <provider selected="true" editor-type-id="text-editor">
+                    <state relative-caret-position="204">
+                      <caret line="12" selection-start-line="12" selection-end-line="12" />
+                    </state>
+                  </provider>
+                </entry>
+              </file>
+            </leaf>
+          </split-first>
+          <split-second>
+            <leaf>
+              <file pinned="false" current-in-tab="true">
+                <entry file="file://$PROJECT_DIR$/Flipside/Config.py">
+                  <provider selected="true" editor-type-id="text-editor">
+                    <state relative-caret-position="809">
+                      <caret line="68" column="75" selection-start-line="68" selection-start-column="75" selection-end-line="68" selection-end-column="75" />
+                      <folding>
+                        <element signature="e#0#29#0" expanded="true" />
+                      </folding>
+                    </state>
+                  </provider>
+                </entry>
+              </file>
+              <file pinned="false" current-in-tab="false">
+                <entry file="file://$PROJECT_DIR$/Flipside/ConfigDefault.py">
+                  <provider selected="true" editor-type-id="text-editor">
+                    <state relative-caret-position="629">
+                      <caret line="37" column="19" selection-start-line="37" selection-start-column="19" selection-end-line="37" selection-end-column="19" />
+                    </state>
+                  </provider>
+                </entry>
+              </file>
+            </leaf>
+          </split-second>
+        </splitter>
       </split-second>
     </splitter>
   </component>
@@ -184,10 +214,6 @@
   </component>
   <component name="FindInProjectRecents">
     <findStrings>
-      <find>__get_</find>
-      <find>re</find>
-      <find>region</find>
-      <find>displ</find>
       <find>.parent</find>
       <find>Choose</find>
       <find>UNDEFINED</find>
@@ -198,7 +224,6 @@
       <find>do_flip</find>
       <find>Config.</find>
       <find>dir</find>
-      <find>deepcopy</find>
       <find>.depend</find>
       <find>.dependenc</find>
       <find>__data</find>
@@ -214,6 +239,11 @@
       <find>config_delta</find>
       <find>UInt</find>
       <find>print</find>
+      <find>deepcopy</find>
+      <find>novalue</find>
+      <find>leaf_nodes</find>
+      <find>body_nodes</find>
+      <find>.config =</find>
     </findStrings>
     <replaceStrings>
       <replace>&quot;</replace>
@@ -241,32 +271,34 @@
         <option value="$PROJECT_DIR$/Flipside/test_data.py" />
         <option value="$PROJECT_DIR$/Flipside/test_wrapper.py" />
         <option value="$PROJECT_DIR$/Flipside/Wrapper.py" />
-        <option value="$PROJECT_DIR$/Flipside/MagicMethods.py" />
         <option value="$PROJECT_DIR$/Flipside/Exceptions.py" />
         <option value="$PROJECT_DIR$/Flipside/bestfit.xml" />
         <option value="$PROJECT_DIR$/Flipside/bestfit.py" />
         <option value="$PROJECT_DIR$/Flipside/__init__.py" />
         <option value="$PROJECT_DIR$/Flipside/lazyclass_new.py" />
-        <option value="$PROJECT_DIR$/Flipside/Data.py" />
         <option value="$PROJECT_DIR$/Flipside/UnicodeSubstitutions.py" />
-        <option value="$PROJECT_DIR$/Flipside/Config.py" />
         <option value="$PROJECT_DIR$/Flipside/test_dataclasses.py" />
-        <option value="$PROJECT_DIR$/Flipside/ConfigDefault.py" />
         <option value="$PROJECT_DIR$/Flipside/test_stats.py" />
         <option value="$PROJECT_DIR$/Flipside/Stats.py" />
-        <option value="$PROJECT_DIR$/Flipside/LazyClass.py" />
         <option value="$PROJECT_DIR$/Flipside/DataClasses.py" />
         <option value="$PROJECT_DIR$/Flipside/Generators/URL.py" />
-        <option value="$PROJECT_DIR$/Flipside/Traversable.py" />
+        <option value="$PROJECT_DIR$/Flipside/MagicMethods.py" />
+        <option value="$PROJECT_DIR$/Flipside/Data.py" />
         <option value="$PROJECT_DIR$/Flipside/test_region.py" />
+        <option value="$PROJECT_DIR$/Flipside/ConfigDefault.py" />
+        <option value="$PROJECT_DIR$/Flipside/Config.py" />
+        <option value="$PROJECT_DIR$/Flipside/LazyClass.py" />
+        <option value="$PROJECT_DIR$/Flipside/Generators/JSON.py" />
+        <option value="$PROJECT_DIR$/Flipside/Traversable.py" />
         <option value="$PROJECT_DIR$/Flipside/Region.py" />
+        <option value="$PROJECT_DIR$/Flipside/Interfaces.py" />
       </list>
     </option>
   </component>
   <component name="ProjectFrameBounds" extendedState="6">
-    <option name="x" value="-8" />
-    <option name="width" value="977" />
-    <option name="height" value="1088" />
+    <option name="x" value="951" />
+    <option name="width" value="978" />
+    <option name="height" value="1089" />
   </component>
   <component name="ProjectLevelVcsManager" settingsEditedManually="true">
     <ConfirmationsSetting value="2" id="Add" />
@@ -276,6 +308,7 @@
       <foldersAlwaysOnTop value="true" />
     </navigator>
     <panes>
+      <pane id="Scope" />
       <pane id="ProjectPane">
         <subPane>
           <expand>
@@ -290,13 +323,18 @@
             </path>
             <path>
               <item name="Flipside" type="b2602c69:ProjectViewProjectNode" />
+              <item name="Flipside" type="462c0819:PsiDirectoryNode" />
+              <item name="Flipside" type="462c0819:PsiDirectoryNode" />
+              <item name="Generators" type="462c0819:PsiDirectoryNode" />
+            </path>
+            <path>
+              <item name="Flipside" type="b2602c69:ProjectViewProjectNode" />
               <item name="PyTrace" type="462c0819:PsiDirectoryNode" />
             </path>
           </expand>
           <select />
         </subPane>
       </pane>
-      <pane id="Scope" />
     </panes>
   </component>
   <component name="PropertiesComponent">
@@ -470,24 +508,6 @@
     <servers />
   </component>
   <component name="TestHistory">
-    <history-entry file="Unittests_for_test_region_TestRegion - 2019.06.05 at 09h 33m 40s.xml">
-      <configuration name="Unittests for test_region.TestRegion" configurationId="tests" />
-    </history-entry>
-    <history-entry file="Unittests_for_test_region_TestRegion - 2019.06.05 at 09h 34m 56s.xml">
-      <configuration name="Unittests for test_region.TestRegion" configurationId="tests" />
-    </history-entry>
-    <history-entry file="Unittests_for_test_region_TestRegion - 2019.06.05 at 09h 37m 01s.xml">
-      <configuration name="Unittests for test_region.TestRegion" configurationId="tests" />
-    </history-entry>
-    <history-entry file="Unittests_for_test_region_TestRegion - 2019.06.05 at 09h 37m 43s.xml">
-      <configuration name="Unittests for test_region.TestRegion" configurationId="tests" />
-    </history-entry>
-    <history-entry file="Unittests_for_test_region_TestRegion - 2019.06.05 at 09h 40m 43s.xml">
-      <configuration name="Unittests for test_region.TestRegion" configurationId="tests" />
-    </history-entry>
-    <history-entry file="Unittests_for_test_region_TestRegion - 2019.06.05 at 09h 41m 25s.xml">
-      <configuration name="Unittests for test_region.TestRegion" configurationId="tests" />
-    </history-entry>
     <history-entry file="Unittests_for_test_region_TestRegion - 2019.06.05 at 09h 41m 31s.xml">
       <configuration name="Unittests for test_region.TestRegion" configurationId="tests" />
     </history-entry>
@@ -498,6 +518,24 @@
       <configuration name="Unittests for test_region.TestRegion" configurationId="tests" />
     </history-entry>
     <history-entry file="Unittests_for_test_region_TestRegion - 2019.06.05 at 09h 48m 32s.xml">
+      <configuration name="Unittests for test_region.TestRegion" configurationId="tests" />
+    </history-entry>
+    <history-entry file="Unittests_for_test_region_TestRegion - 2019.06.05 at 11h 07m 59s.xml">
+      <configuration name="Unittests for test_region.TestRegion" configurationId="tests" />
+    </history-entry>
+    <history-entry file="Unittests_for_test_region_TestRegion - 2019.06.06 at 14h 27m 07s.xml">
+      <configuration name="Unittests for test_region.TestRegion" configurationId="tests" />
+    </history-entry>
+    <history-entry file="Unittests_for_test_region_TestRegion - 2019.06.06 at 14h 27m 35s.xml">
+      <configuration name="Unittests for test_region.TestRegion" configurationId="tests" />
+    </history-entry>
+    <history-entry file="Unittests_for_test_region_TestRegion - 2019.06.06 at 14h 27m 49s.xml">
+      <configuration name="Unittests for test_region.TestRegion" configurationId="tests" />
+    </history-entry>
+    <history-entry file="Unittests_for_test_region_TestRegion - 2019.06.08 at 17h 36m 33s.xml">
+      <configuration name="Unittests for test_region.TestRegion" configurationId="tests" />
+    </history-entry>
+    <history-entry file="Unittests_for_test_region_TestRegion - 2019.06.08 at 17h 37m 13s.xml">
       <configuration name="Unittests for test_region.TestRegion" configurationId="tests" />
     </history-entry>
   </component>
@@ -511,18 +549,18 @@
     </todo-panel>
   </component>
   <component name="ToolWindowManager">
-    <frame x="-7" y="-7" width="1550" height="878" extended-state="6" />
+    <frame x="-7" y="-7" width="3086" height="1742" extended-state="6" />
     <editor active="true" />
     <layout>
-      <window_info content_ui="combo" id="Project" order="0" sideWeight="0.4976415" weight="0.19154558" />
+      <window_info content_ui="combo" id="Project" order="0" sideWeight="0.4976415" visible="true" weight="0.09147541" />
       <window_info id="Structure" order="1" sideWeight="0.5023585" side_tool="true" weight="0.15587847" />
       <window_info id="Favorites" order="2" sideWeight="0.5023585" side_tool="true" weight="0.15587847" />
       <window_info anchor="bottom" id="Message" order="0" />
-      <window_info anchor="bottom" id="Find" order="1" sideWeight="0.49867725" weight="0.32797858" />
-      <window_info active="true" anchor="bottom" id="Debug" order="2" sideWeight="0.49438202" visible="true" weight="0.34002677" />
+      <window_info active="true" anchor="bottom" id="Find" order="1" sideWeight="0.49867725" visible="true" weight="0.32797858" />
+      <window_info active="true" anchor="bottom" id="Debug" order="2" sideWeight="0.49438202" visible="true" weight="0.33954066" />
       <window_info anchor="bottom" id="Cvs" order="3" weight="0.25" />
       <window_info anchor="bottom" id="Inspection" order="4" weight="0.4" />
-      <window_info anchor="bottom" id="TODO" order="5" sideWeight="0.24039882" weight="0.09675406" />
+      <window_info anchor="bottom" id="TODO" order="5" sideWeight="0.24039882" weight="0.25970548" />
       <window_info anchor="bottom" id="Version Control" order="6" />
       <window_info anchor="bottom" id="Terminal" order="7" weight="0.32917705" />
       <window_info anchor="bottom" id="Event Log" order="8" sideWeight="0.50149477" side_tool="true" weight="0.58042896" />
@@ -598,13 +636,6 @@
         </state>
       </provider>
     </entry>
-    <entry file="file://$PROJECT_DIR$/testcases/case1/pch.h">
-      <provider selected="true" editor-type-id="text-editor">
-        <state relative-caret-position="187">
-          <caret line="11" column="3" selection-start-line="11" selection-start-column="3" selection-end-line="11" selection-end-column="3" />
-        </state>
-      </provider>
-    </entry>
     <entry file="file://$USER_HOME$/Anaconda3/Lib/site-packages/PyTrace/__init__.py">
       <provider selected="true" editor-type-id="text-editor">
         <state>
@@ -636,16 +667,6 @@
           <caret line="269" column="27" selection-start-line="269" selection-start-column="27" selection-end-line="269" selection-end-column="27" />
           <folding>
             <element signature="e#0#23#0" expanded="true" />
-          </folding>
-        </state>
-      </provider>
-    </entry>
-    <entry file="file://$PROJECT_DIR$/Flipside/test_data.py">
-      <provider selected="true" editor-type-id="text-editor">
-        <state relative-caret-position="34">
-          <caret line="2" column="1" selection-start-line="2" selection-start-column="1" selection-end-line="2" selection-end-column="1" />
-          <folding>
-            <element signature="e#0#29#0" expanded="true" />
           </folding>
         </state>
       </provider>
@@ -714,49 +735,15 @@
         </state>
       </provider>
     </entry>
-    <entry file="file://$PROJECT_DIR$/Flipside/MagicMethods.py">
-      <provider selected="true" editor-type-id="text-editor">
-        <state relative-caret-position="1081">
-          <caret line="175" column="85" selection-start-line="175" selection-start-column="85" selection-end-line="175" selection-end-column="85" />
-        </state>
-      </provider>
-    </entry>
     <entry file="file://$PROJECT_DIR$/Config.py" />
     <entry file="file://$PROJECT_DIR$/Flipside/__init__.py">
       <provider selected="true" editor-type-id="text-editor" />
     </entry>
     <entry file="file://$PROJECT_DIR$/Flipside/lazyclass_new.py" />
-    <entry file="file://$PROJECT_DIR$/Flipside/UnicodeSubstitutions.py">
-      <provider selected="true" editor-type-id="text-editor">
-        <state relative-caret-position="204">
-          <caret line="12" selection-start-line="12" selection-end-line="12" />
-        </state>
-      </provider>
-    </entry>
-    <entry file="file://$PROJECT_DIR$/Flipside/Config.py">
-      <provider selected="true" editor-type-id="text-editor">
-        <state relative-caret-position="832">
-          <caret line="64" column="56" selection-start-line="64" selection-start-column="56" selection-end-line="64" selection-end-column="56" />
-          <folding>
-            <element signature="e#0#29#0" expanded="true" />
-          </folding>
-        </state>
-      </provider>
-    </entry>
     <entry file="file://$PROJECT_DIR$/Flipside/test_dataclasses.py">
       <provider selected="true" editor-type-id="text-editor">
         <state relative-caret-position="34">
           <caret line="2" lean-forward="true" selection-start-line="2" selection-end-line="3" selection-end-column="32" />
-          <folding>
-            <element signature="e#0#29#0" expanded="true" />
-          </folding>
-        </state>
-      </provider>
-    </entry>
-    <entry file="file://$PROJECT_DIR$/Flipside/Data.py">
-      <provider selected="true" editor-type-id="text-editor">
-        <state relative-caret-position="53">
-          <caret line="29" column="20" selection-start-line="29" selection-start-column="20" selection-end-line="29" selection-end-column="20" />
           <folding>
             <element signature="e#0#29#0" expanded="true" />
           </folding>
@@ -785,8 +772,8 @@
     </entry>
     <entry file="file://$PROJECT_DIR$/Flipside/DataClasses.py">
       <provider selected="true" editor-type-id="text-editor">
-        <state relative-caret-position="-167">
-          <caret line="302" column="33" lean-forward="true" selection-start-line="302" selection-start-column="33" selection-end-line="302" selection-end-column="33" />
+        <state relative-caret-position="5049">
+          <caret line="302" column="33" selection-start-line="302" selection-start-column="33" selection-end-line="302" selection-end-column="33" />
           <folding>
             <element signature="e#0#32#0" expanded="true" />
           </folding>
@@ -795,7 +782,7 @@
     </entry>
     <entry file="file://$PROJECT_DIR$/Flipside/Generators/URL.py">
       <provider selected="true" editor-type-id="text-editor">
-        <state relative-caret-position="-606">
+        <state relative-caret-position="1632">
           <caret line="98" selection-start-line="98" selection-end-line="98" />
           <folding>
             <element signature="e#0#34#0" expanded="true" />
@@ -803,27 +790,10 @@
         </state>
       </provider>
     </entry>
-    <entry file="file://$PROJECT_DIR$/Flipside/LazyClass.py">
+    <entry file="file://$PROJECT_DIR$/Flipside/Data.py">
       <provider selected="true" editor-type-id="text-editor">
-        <state relative-caret-position="680">
-          <caret line="40" column="57" selection-start-line="40" selection-start-column="57" selection-end-line="40" selection-end-column="57" />
-          <folding>
-            <element signature="e#0#33#0" expanded="true" />
-          </folding>
-        </state>
-      </provider>
-    </entry>
-    <entry file="file://$PROJECT_DIR$/Flipside/Traversable.py">
-      <provider selected="true" editor-type-id="text-editor">
-        <state relative-caret-position="309">
-          <caret line="65" column="18" lean-forward="true" selection-start-line="59" selection-start-column="15" selection-end-line="65" selection-end-column="18" />
-        </state>
-      </provider>
-    </entry>
-    <entry file="file://$PROJECT_DIR$/Flipside/test_region.py">
-      <provider selected="true" editor-type-id="text-editor">
-        <state relative-caret-position="105">
-          <caret line="183" column="39" selection-start-line="183" selection-start-column="39" selection-end-line="183" selection-end-column="39" />
+        <state relative-caret-position="17">
+          <caret line="1" column="40" selection-start-line="1" selection-start-column="40" selection-end-line="1" selection-end-column="40" />
           <folding>
             <element signature="e#0#29#0" expanded="true" />
           </folding>
@@ -832,18 +802,100 @@
     </entry>
     <entry file="file://$PROJECT_DIR$/Flipside/Region.py">
       <provider selected="true" editor-type-id="text-editor">
-        <state relative-caret-position="-459">
-          <caret line="141" column="37" selection-start-line="141" selection-start-column="37" selection-end-line="141" selection-end-column="37" />
+        <state relative-caret-position="2516">
+          <caret line="158" column="36" selection-start-line="158" selection-start-column="36" selection-end-line="158" selection-end-column="36" />
+        </state>
+      </provider>
+    </entry>
+    <entry file="file://$PROJECT_DIR$/Flipside/Generators/JSON.py">
+      <provider selected="true" editor-type-id="text-editor">
+        <state relative-caret-position="1530">
+          <caret line="93" selection-start-line="93" selection-end-line="93" />
           <folding>
-            <element signature="e#0#44#0" expanded="true" />
+            <element signature="e#0#34#0" expanded="true" />
           </folding>
+        </state>
+      </provider>
+    </entry>
+    <entry file="file://$PROJECT_DIR$/Flipside/test_region.py">
+      <provider selected="true" editor-type-id="text-editor">
+        <state relative-caret-position="3451">
+          <caret line="207" selection-start-line="207" selection-end-line="207" />
+          <folding>
+            <element signature="e#0#29#0" expanded="true" />
+          </folding>
+        </state>
+      </provider>
+    </entry>
+    <entry file="file://$PROJECT_DIR$/testcases/case1/pch.h">
+      <provider selected="true" editor-type-id="text-editor">
+        <state relative-caret-position="187">
+          <caret line="11" column="3" selection-start-line="11" selection-start-column="3" selection-end-line="11" selection-end-column="3" />
+        </state>
+      </provider>
+    </entry>
+    <entry file="file://$PROJECT_DIR$/Flipside/test_data.py">
+      <provider selected="true" editor-type-id="text-editor">
+        <state relative-caret-position="136">
+          <caret line="9" column="10" selection-start-line="9" selection-start-column="10" selection-end-line="9" selection-end-column="10" />
+          <folding>
+            <element signature="e#0#29#0" expanded="true" />
+          </folding>
+        </state>
+      </provider>
+    </entry>
+    <entry file="file://$PROJECT_DIR$/Flipside/MagicMethods.py">
+      <provider selected="true" editor-type-id="text-editor">
+        <state relative-caret-position="4777">
+          <caret line="281" selection-start-line="281" selection-end-line="281" />
+        </state>
+      </provider>
+    </entry>
+    <entry file="file://$PROJECT_DIR$/Flipside/Interfaces.py">
+      <provider selected="true" editor-type-id="text-editor">
+        <state relative-caret-position="187">
+          <caret line="11" column="65" selection-start-line="11" selection-start-column="65" selection-end-line="11" selection-end-column="65" />
+        </state>
+      </provider>
+    </entry>
+    <entry file="file://$PROJECT_DIR$/Flipside/Traversable.py">
+      <provider selected="true" editor-type-id="text-editor">
+        <state relative-caret-position="3774">
+          <caret line="222" selection-start-line="222" selection-end-line="222" />
+        </state>
+      </provider>
+    </entry>
+    <entry file="file://$PROJECT_DIR$/Flipside/UnicodeSubstitutions.py">
+      <provider selected="true" editor-type-id="text-editor">
+        <state relative-caret-position="204">
+          <caret line="12" selection-start-line="12" selection-end-line="12" />
         </state>
       </provider>
     </entry>
     <entry file="file://$PROJECT_DIR$/Flipside/ConfigDefault.py">
       <provider selected="true" editor-type-id="text-editor">
-        <state relative-caret-position="17">
-          <caret line="51" column="25" lean-forward="true" selection-start-line="51" selection-start-column="25" selection-end-line="51" selection-end-column="25" />
+        <state relative-caret-position="629">
+          <caret line="37" column="19" selection-start-line="37" selection-start-column="19" selection-end-line="37" selection-end-column="19" />
+        </state>
+      </provider>
+    </entry>
+    <entry file="file://$PROJECT_DIR$/Flipside/Config.py">
+      <provider selected="true" editor-type-id="text-editor">
+        <state relative-caret-position="809">
+          <caret line="68" column="75" selection-start-line="68" selection-start-column="75" selection-end-line="68" selection-end-column="75" />
+          <folding>
+            <element signature="e#0#29#0" expanded="true" />
+          </folding>
+        </state>
+      </provider>
+    </entry>
+    <entry file="file://$PROJECT_DIR$/Flipside/LazyClass.py">
+      <provider selected="true" editor-type-id="text-editor">
+        <state relative-caret-position="232">
+          <caret line="148" column="43" selection-start-line="148" selection-start-column="43" selection-end-line="148" selection-end-column="43" />
+          <folding>
+            <element signature="e#0#33#0" expanded="true" />
+          </folding>
         </state>
       </provider>
     </entry>

@@ -1,8 +1,7 @@
 from bitarray import bitarray
 from Flipside.LazyClass import LazyClass
-# import Flipside
 
-# TODO: add encoding option to String class, and store string data as bytes
+# TODO: add encoding option to String class
 
 class Data(bitarray):
     def add(self, num, bits=None):

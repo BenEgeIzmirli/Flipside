@@ -149,7 +149,7 @@ magic_methods = {
 }
 
 # TODO: remove all constraining methods, and make the DataClass API specify a constraining
-# TODO: method, i.e. int() or str(). It's unclear why, but
+#       method, i.e. int() or str(). It's unclear why, but
 
 CONSTRAINING_METHODS = [
     "__bool__",              # if region:
@@ -181,7 +181,7 @@ LAZY_METHODS = [
     # "__imod__",
     # "__imul__",
     "__int__",
-    # "__invert__",
+    "__invert__",
     # "__ior__",
     # "__ipow__",
     # "__irshift__",
@@ -222,11 +222,11 @@ LAZY_METHODS = [
 LAZY_METHOD_ORDER_OF_OPERATIONS = {
     "__add__" : {"precedence":10 , "string_representation":"{} + {}"},
     "__and__" : {"precedence":8 , "string_representation":"{} & {}"},
-    "__divmod__" : {"precedence":11 , "string_representation":"{} % {}"},
+    "__divmod__" : {"precedence":11 , "string_representation":"divmod({},{})"},
     "__floordiv__" : {"precedence":11 , "string_representation":"{} // {}"},
     "__lshift__" : {"precedence":9 , "string_representation":"{} << {}"},
     "__matmul__" : {"precedence":11 , "string_representation":"{} * {}"},
-    "__mod__" : {"precedence":11 , "string_representation":"divmod({},{})"},
+    "__mod__" : {"precedence":11 , "string_representation":"{} % {}"},
     "__mul__" : {"precedence":11 , "string_representation":"{} * {}"},
     "__or__" : {"precedence":2 , "string_representation":"{} | {}"},
     "__pow__" : {"precedence":13 , "string_representation":"{} ** {}"},
@@ -280,7 +280,6 @@ def generate_opstring(initial_opstring,op_list):
             previous_op_precedence = opdict["precedence"]
     return r
 
-# TODO: handle iops
 IOPS_TO_OPS = {
     "__iadd__" : "__add__",
     "__isub__" : "__sub__",
@@ -298,15 +297,6 @@ IOPS_TO_OPS = {
 }
 
 OPS_TO_IOPS = {v:k for k,v in IOPS_TO_OPS.items()}
-
-# # Len will need to be a DataClass instance...
-# def Len(thing):
-#     print("in Len")
-#     print(thing.lazy_ops)
-#     ret = thing.__len__()
-#     ret._transfer_lazy_ops(ret,ret,True)
-#     print(thing.lazy_ops)
-#     return ret
 
 
 
