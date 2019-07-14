@@ -150,6 +150,7 @@ class JSON_number(Region):
 class JSON_object(Region):
     # STRING_STRICTNESS = 0.9
     # UNICODE_ENCODING_STYLE = "\\u{}{}"
+    # TREE_MANGLE_STRICTNESS = 0.9
     def flip(self, objdict):
         self["begin-object"] = JSON_begin_object()
         first = True

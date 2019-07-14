@@ -100,6 +100,7 @@ class Traversable(defaultdict):
         if not len(travlist):
             super(defaultdict,self).__delitem__(child.token.tag)
         child.parent = None
+        return child
 
     def root(self):
         ret = self
@@ -164,11 +165,12 @@ class Traversable(defaultdict):
             if newnode.parent is None:
                 newnode.parent = node
             node = newnode
-            if newtoken.is_indeterminate():
-                newtoken.index = max(nodelist.keys())
-            if newtoken.index < 0:
-                newtoken.index = list(sorted(nodelist.keys()))[newtoken.index]
-            node.token = newtoken
+            if not node.token:
+                if newtoken.is_indeterminate():
+                    newtoken.index = max(nodelist.keys())
+                if newtoken.index < 0:
+                    newtoken.index = list(sorted(nodelist.keys()))[newtoken.index]
+                node.token = newtoken
         return node
 
     # If a node was replaced, will return the old node, otherwise, will return
@@ -177,7 +179,7 @@ class Traversable(defaultdict):
     def __setitem__(self, key, value):
         if isinstance(value,TraversableList):
             return super(defaultdict,self).__setitem__(key, value)
-        node = Traversable.__getitem__(self,key)
+        node = self[key]
         ret = node
         if node.parent is None:
             raise Exception("No assignment allowed to the root node.")

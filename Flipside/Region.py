@@ -181,15 +181,17 @@ class Region(metaclass=RegionMeta):
     # class definition over to the LazyClass module.
     __xref_class__ = Xref
 
+    traversable_class = RegionTraversable
+
     def __new__(cls,*args,**kwargs):
         if not hasattr(cls,"tree"):
-            cls.tree = RegionTraversable()
+            cls.tree = cls.traversable_class()
             cls.solidified = [False]
         return object.__new__(cls)
     
     def __init__(self,*args,**kwargs):
         if self.solidified[0]:
-            self.tree = RegionTraversable()
+            self.tree = self.traversable_class()
             self.solidified[0] = False
         self.flip_args = args
         self.flip_kwargs = kwargs

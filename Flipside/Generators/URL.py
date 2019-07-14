@@ -5,6 +5,8 @@ from urllib.parse import urlparse,quote,unquote
 class URLScheme(Region):
     # protocol should be a string.
     def flip(self,protocol=""):
+        if not protocol:
+            return
         self["protocol"] = RandomUrlChars(UInt(3,1,MAXVAL)) if not protocol else String(protocol)
         self["delimiter"] = String("://")
 
