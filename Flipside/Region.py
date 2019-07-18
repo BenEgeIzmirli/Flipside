@@ -76,40 +76,6 @@ class Node(LazyWrapper,metaclass=NodeMeta):
         self.parent_region.base = oldbase
 
 
-# class RegionMeta(type):
-#     def __new__(mcs,name,bases,attrs,locs=None,globs=None):
-#         if "flip" not in attrs:
-#             raise Exception("No flipfunction specified. Please implement flip(self) in Region subclasses.")
-#
-#         # print("\n\n\n###########222\n\n")
-#         # flip = attrs["flip"]
-#         # print(dir(flip))
-#         # print(flip)
-#         # if globs is not None:
-#         #     print(globs)
-#         #     print("MySubRegion" in globs)
-#         # print("\n\n\n###########222\n\n")
-#         lines = inspect.getsource(attrs["flip"]).split("\n")
-#         strip_chars = len(re.match(r'(\s*)', lines[0]).group(0))
-#         flipstr = lines[0][strip_chars:]+"\n"
-#         for line in lines[1:]:
-#             if not line.strip():
-#                 continue
-#             whitespace = re.match(r'(\s*)',line).group(0)[strip_chars:]
-#             flipstr += whitespace + "globals()[\"_DATACLASS_ID\"] = {}\n".format(random.randint(0,2**32))
-#             flipstr += whitespace + "print(\"ayy lmao\")\n"
-#             flipstr += line[strip_chars:] + "\n"
-#         print(flipstr)
-#
-#         if globs is not None and locs is not None:
-#             exec(flipstr,globs,locs)
-#             attrs["flip"] = locs["flip"]
-#         else:
-#             print("asdf")
-#             exec(flipstr,attrs["flip"].__globals__)
-#             attrs["flip"] = attrs["flip"].__globals__["flip"]
-#         return type.__new__(mcs,name,bases,attrs)
-
 # By subclassing Bytes instead of LazyClass, we utilize Bytes as a
 # BaseClass, allowing Xref objects to masquerade as Bytes objects
 # and be added to Data objects.

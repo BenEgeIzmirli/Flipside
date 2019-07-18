@@ -230,3 +230,30 @@ class TestRegion(TestCase):
             out = reg.dataobj.tobytes()
             self.assertEqual(out[0],out[1])
             self.assertNotEqual(out[0],out[2])
+
+    def test_merge(self):
+        class MyRegion(Region):
+            def flip(self):
+                self["a"] = UInt(8,5)
+                self["b"] = MySubRegion()
+        class MySubRegion(Region):
+            def flip(self):
+                self["placeholder:"] = UInt(8,0)
+                self["c"] = UInt(8,7)
+                self["placeholder:"] = UInt(8,0)
+
+        class MergeWithOverlap(Region):
+            def flip(self):
+                self["c"] = UInt(8,11)
+
+        r = MyRegion()
+        r["b"].merge(MergeWithOverlap())
+        self.assertEqual(r.dataobj.tobytes(),b"\x05\x00\x0b\x00")
+
+        class MergeWithoutOverlap(Region):
+            def flip(self):
+                self["d"] = UInt(8, 11)
+
+        r = MyRegion()
+        r["b"].merge(MergeWithoutOverlap())
+        self.assertEqual(r.dataobj.tobytes(),b"\x05\x00\x07\x00\x0b")
