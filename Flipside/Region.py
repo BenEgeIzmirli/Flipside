@@ -33,15 +33,20 @@ class Node(LazyWrapper,metaclass=NodeMeta):
         ("parent_traversable","parent_region"),
         (
             ("data",None),
+            ("expired",False)
         )
     )
     def new_value(self):
-        if self.parent_traversable.is_leaf():
+        if self.parent_traversable.is_leaf() or self.expired:
             return self.data
-        return self.parent_region._getdataobj(self.parent_traversable)
+        return self.solidify()
 
     def solidify(self):
         return self.parent_region._getdataobj(self.parent_traversable)
+
+    def expire(self,newnode):
+        self.expired = True
+        self.data = newnode
 
     @property
     def value(self):
@@ -52,6 +57,70 @@ class Node(LazyWrapper,metaclass=NodeMeta):
         except Exception as e:
             raise FailedNode(self.parent_traversable.full_name()) from e
         raise FailedNode(failednode)
+
+    def merge(self,regionclass):
+        if not isinstance(regionclass,type):
+            raise Exception("merge() takes a Region class definition, not an instantiated object.")
+        if not issubclass(regionclass,Region):
+            raise Exception("merge() requires a Region class definition as an argument.")
+        if not self.parent_traversable.phantom and self.parent_traversable.is_leaf():
+            raise Exception("Failed to merge Region of type {} into node {} because it is a leaf node.".format(
+                regionclass.__name__,self.parent_traversable.full_name()))
+
+        # may need to subclass here... we'll see if anything goes wrong when I do it this way.
+        # regionclass = type(regionclass.__name__,(regionclass,),{"__merge_predicate__",self.parent_traversable.full_name()})
+        regionclass.__merge_predicate__ = self.parent_traversable.full_name()
+        Bregion = regionclass()
+        Bregion.generate()
+        B = Bregion.tree
+
+        # Merging B into A. For each node in B:
+        #   1. If the B node exists already in A:
+        #      1. If the B node is phantom (i.e. the node was referenced from B but never assigned a value)
+        #         1. Expire the B node and update the .data of the B node to point to the A node
+        #      2. If the B node is non-phantom (i.e. the node was assigned a value in B)
+        #         1. Expire the A node and update the .data of the A node to point to the B node
+        #         2. Ensure that the .phantom attribute of the A node's Traversable is False
+        #   2. If the B node does not already exist in A:
+        #      1. Create the A node
+        #      2. If the B node is phantom (i.e. the node was referenced from B but never assigned a value)
+        #         1. Expire the B node and update the .data of the B node to point to the A node
+        #      3. If the B node is non-phantom (i.e. the node was assigned a value in B)
+        #         1. Expire the A node and update the .data of the A node to point to the B node
+        #         2. Ensure that the .phantom attribute of the A node's Traversable is False
+        #         3. Add the A node to the .order attribute of its parent Traversable
+
+        # todo: this is a very inefficient implementation and needs to be optimized.
+        #       Preferably, the merge should be done starting from the deepest modified node.
+        A = self.parent_region
+
+        # First, iterate through all the ordered (non-phantom) nodes in B.
+        for Btrav in B.traverse(True):
+            Bnode = Btrav.data
+
+            # This line gets the already-existing A node if the B node exists in A, otherwise
+            # it makes a new phantom node. That is, in branch 1 it gets the already-existing
+            # A node, and in branch 2 it does the action "Create the A node" specified in 2.1.
+            # Region.__setitem__ also adds the new A node to the appropriate .order list as
+            # specified in 2.3.3.
+            Anode = A.__setitem__(Btrav.full_name(),Bnode)
+            Anode.expire(Bnode)                         # as in 1.2.1 and 2.3.1
+            Anode.parent_traversable.phantom = False    # as in 1.2.2 and 2.3.2
+
+        # Then, iterate through all the unordered (phantom) nodes in B.
+        for Btrav in B.traverse(False):
+            if not Btrav.phantom:
+                continue
+            Bnode = Btrav.data
+
+            # This line gets the already-existing A node if the B node exists in A, otherwise
+            # it makes a new phantom node. That is, in branch 1 it gets the already-existing
+            # A node, and in branch 2 it does the action "Create the A node" specified in 2.1
+            Anode = A[Btrav.full_name()]
+            Bnode.expire(Anode)             # as in 1.1.1 and 2.2.1
+
+        # At this point, B should be fully merged into A.
+
 
     def __repr__(self):
         #return "Node({})[{}])".format(self.parent_traversable.full_name(),repr(getattr(self,"__data")))
@@ -149,15 +218,30 @@ class Region(metaclass=RegionMeta):
 
     traversable_class = RegionTraversable
 
+    debug = False
+
+    # If a merge is being performed, the current class should be subclassed,
+    # overriding this variable with the path leading up to the place where the
+    # Region is being merged into. For instance, let's say we're merging a
+    # Region "d" into a node "/a/b/c" - then this would be set to "/a/b/c".
+    # This way, the merging logic can initialize the flipfunction of "d" with
+    # the right context, covering the edge case where "d" modifies nodes outside
+    # its own scope, for instance self["../e"] = UInt(8) or a similar traversal.
+    __merge_predicate__ = None
+
     def __new__(cls,*args,**kwargs):
         if not hasattr(cls,"tree"):
             cls.tree = cls.traversable_class()
+            if cls.__merge_predicate__ is not None:
+                cls.tree = cls.tree[cls.__merge_predicate__]
             cls.solidified = [False]
         return object.__new__(cls)
     
     def __init__(self,*args,**kwargs):
         if self.solidified[0]:
             self.tree = self.traversable_class()
+            if self.__merge_predicate__ is not None:
+                self.tree = self.tree[self.__merge_predicate__]
             self.solidified[0] = False
         self.flip_args = args
         self.flip_kwargs = kwargs
@@ -195,6 +279,7 @@ class Region(metaclass=RegionMeta):
                 trav.phantom = True
         elif not isinstance(newvalue,LazyClass):
             raise Exception("Values must either be a Region object or a LazyClass object.")
+        return node
 
     def do_flip(self,mangle=False):
         original_config = {name:getattr(Config,name) for name in self.config_delta}
@@ -207,6 +292,9 @@ class Region(metaclass=RegionMeta):
 
     def generate(self):
         self.do_flip(True)
+        if self.__merge_predicate__ is not None:
+            self.tree = self.tree.root()
+            self.base = self.tree
 
     def flip(self,*args,**kwargs):
         raise NotImplementedError()

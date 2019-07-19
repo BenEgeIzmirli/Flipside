@@ -247,7 +247,8 @@ class TestRegion(TestCase):
                 self["c"] = UInt(8,11)
 
         r = MyRegion()
-        r["b"].merge(MergeWithOverlap())
+        r.generate()
+        r["b"].merge(MergeWithOverlap)
         self.assertEqual(r.dataobj.tobytes(),b"\x05\x00\x0b\x00")
 
         class MergeWithoutOverlap(Region):
@@ -255,5 +256,16 @@ class TestRegion(TestCase):
                 self["d"] = UInt(8, 11)
 
         r = MyRegion()
-        r["b"].merge(MergeWithoutOverlap())
+        r.generate()
+        r["b"].merge(MergeWithoutOverlap)
         self.assertEqual(r.dataobj.tobytes(),b"\x05\x00\x07\x00\x0b")
+
+    def test_merge_predicate(self):
+        class MyRegion(Region):
+            __merge_predicate__ = "/a/b"
+            def flip(self):
+                self["c"] = UInt(8,5)
+                self["../d"] = UInt(8,7)
+        r = MyRegion()
+        r.generate()
+        self.assertEqual(r.dataobj.tobytes(),b"\x05\x07")
