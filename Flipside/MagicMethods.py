@@ -148,9 +148,6 @@ magic_methods = {
     "__xor__" : False
 }
 
-# TODO: remove all constraining methods, and make the DataClass API specify a constraining
-#       method, i.e. int() or str(). It's unclear why, but
-
 CONSTRAINING_METHODS = [
     "__bool__",              # if region:
     "__contains__",          # if region in ... :

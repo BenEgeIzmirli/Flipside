@@ -45,7 +45,9 @@ class Node(LazyWrapper,metaclass=NodeMeta):
         return self.parent_region._getdataobj(self.parent_traversable)
 
     def expire(self,newnode):
+        assert isinstance(newnode,Node)
         self.expired = True
+        self.solidified = False
         self.data = newnode
 
     @property
@@ -93,6 +95,9 @@ class Node(LazyWrapper,metaclass=NodeMeta):
         # todo: this is a very inefficient implementation and needs to be optimized.
         #       Preferably, the merge should be done starting from the deepest modified node.
         A = self.parent_region
+
+        # todo: investigate potentially merging these two loops so traverse() is only
+        #       called once.
 
         # First, iterate through all the ordered (non-phantom) nodes in B.
         for Btrav in B.traverse(True):
@@ -263,12 +268,42 @@ class Region(metaclass=RegionMeta):
         # and allows various internal minutiae to be handled by
         # the Traversable class.
         trav.__setitem__("",trav.data)
+
+        # Here we obtain the Node object that should end up containing
+        # newvalue.
         node = trav.data
+
+        # If we are trying to incorporate a LazyWrapper object, such as
+        # a Node or an Op, there are a few edge cases that need to be
+        # accounted for.
         if isinstance(newvalue,LazyWrapper):
+            # This covers the case where the user attempts to assign
+            # the value of the node to itself, for instance:
+            #    self["a"] = self["a"]
+            # Without this check, the line above deletes the "a" node's
+            # data and causes it to be cylically dependent on itself.
+            # We want it to behave like a no-op instead, so we return.
             if newvalue is node:
                 return
-            else:
-                newvalue.replace_all(node,node._data)
+
+            # Now, we need to recurse through this node and all of its
+            # dependencies, replacing references to the target node (the
+            # one being assigned a new value) with the previous value
+            # held by the target node. This covers the case where the
+            # new value of the node depends on the old value of the node,
+            # for instance:
+            #    self["a"] = UInt(8,0)
+            #    self["a"] += 1
+            # or, equivalently:
+            #    self["a"] = UInt(8,0)
+            #    self["a"] = self["a"] + 1
+            # this will result in an Op which will perform a delayed
+            # __add__ magic method on the "a" node. Without the line
+            # below, this would cause the "a" node to be cyclically
+            # dependent on itself. Instead, the expected behavior is
+            # for self["a"] to refer to the old node on the RHS of the
+            # statement, and to the new node on the LHS.
+            newvalue.replace_all(node,node._data)
         node.data = newvalue
         node.solidified = False
         if isinstance(newvalue, Region):

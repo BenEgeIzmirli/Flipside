@@ -231,25 +231,40 @@ class LazyClass(Deepcopiable,metaclass=LazyClassMeta):
         raise NotImplementedError()
 
 
-# If the user tries to do something like String("A")+UInt(8), then the framework
-# should raise an error. It would be possible to explicitly prevent adding any
-# LazyClass objects that do not share the same class, but then it would prevent
-# the user from doing something like String("A")+RandomAscii(5). The framework
-# needs a way to identify that both String and RandomAscii are compatible, since
-# they are both subclasses of Bytes and therefore can be combined, while
-# recognizing that String and UInt are incompatible since their closest common
-# parent class is not one that can be added to a Data object.
-#
-# The solution I've adopted is to create a LazyWrapper class, which implements
-# a masquerade() function. When two LazyClass objects are combined using addition
-# or whatever, the output is an Op object, which is an instance of LazyWrapper.
-# All of the operands are recursively checked for type compatibility. Base types
-# are specified using the BaseClass decorator below.
+# In Flipside, LazyClass instances are divided into two categories - DataClass
+# objects or LazyWrapper objects.
+
+# LazyWrapper objects hold other LazyClasses, and represent delayed evaluations
+# of their value. For instance, the Node class is implemented as a LazyWrapper
+# subclass, meaning that it holds the lazily-evaluated value of whatever it
+# contains. Since it is lazily evaluated and a per-tree singleton, references
+# to that node by other Nodes, DataClasses, etc. are not invalidated if the
+# content of the Node changes. Similarly, the Op class is a LazyWrapper, so
+# if an add operation is performed on a LazyClass of any sort, an Op is
+# returned such that the delayed value of the contained LazyClass, plus
+# whatever was being added, is represented by the Op object. This allows
+# dependency resolution to take place at a later point, before the final
+# value of the LazyWrapper is evaluated.
 class LazyWrapper(LazyClass):
     def __init__(self,*args,**kwargs):
         self.baseclass = None
         super().__init__(*args,**kwargs)
 
+    # If the user tries to do something like String("A")+UInt(8), then the framework
+    # should raise an error. It would be possible to explicitly prevent adding any
+    # LazyClass objects that do not share the same class, but then it would prevent
+    # the user from doing something like String("A")+RandomAscii(5). The framework
+    # needs a way to identify that both String and RandomAscii are compatible, since
+    # they are both subclasses of Bytes and therefore can be combined, while
+    # recognizing that String and UInt are incompatible since their closest common
+    # parent class is not one that can be added to a Data object.
+    #
+    # The solution I've adopted is to create a LazyWrapper class, which implements
+    # a masquerade() function. When two LazyClass objects are combined using addition
+    # or whatever, the output is an Op object, which is an instance of LazyWrapper.
+    # All of the operands are recursively checked for type compatibility. Base types
+    # are specified using the BaseClass decorator.
+    #
     # A LazyWrapper is meant to transparently represent the objects it contains.
     # The main use for this is the Op class, which does an operation between
     # DataClass objects. This masquerade() function ensures that LazyWrapper does
@@ -271,14 +286,13 @@ class LazyWrapper(LazyClass):
                         raise Exception("DataClass of type {} does not mix with DataClasses of generic type {}".format(type(dep), self.baseclass))
             dep.masquerade(wrapper)
 
-# Use this function as a decorator to a DataClass subclass to specify that
-# instances of this class can be logically combined with any instances of
-# its subclasses, provided that no intermediate class on the inheritance
-# chain between this class and the subclass in question has also used the
-# BaseClass decorator.
-def BaseClass(cls):
-    cls.is_baseclass = cls.__mro__[1] is DataClass
-    return cls
+    def match(self,dataobj):
+        raise NotImplementedError()
+
+
+# DataClasses are objects which symbolically represent basic data types such
+# as integers or strings, representing a mapping between their symbolic value
+# and their bitwise representation when they are added to a Data object.
 class DataClassMeta(LazyClassMeta):
     def __new__(mcs,name,bases,attrs):
         if len(bases) and hasattr(bases[0],"is_baseclass"):
@@ -287,6 +301,18 @@ class DataClassMeta(LazyClassMeta):
 class DataClass(LazyClass, metaclass=DataClassMeta):
     def masquerade(self,wrapper=None):
         return
+    def match(self,dataobj):
+        raise NotImplementedError()
+
+# Use this function as a decorator to a DataClass subclass to specify that
+# instances of this class can be logically combined with any instances of
+# its subclasses, provided that no intermediate class on the inheritance
+# chain between this class and the subclass in question has also used the
+# BaseClass decorator.
+def BaseClass(cls):
+    cls.is_baseclass = cls.__mro__[1] is DataClass
+    return cls
+
 
 class NotUsed:
     pass
@@ -296,7 +322,9 @@ class Op(LazyWrapper):
             "target", # The LazyClass to which the operation applies
             "opname"  # The name of the magic method being called
         ),
-        (   # this is hacky but should do the trick.
+        (   # this is hacky but should do the trick for magic methods, as no magic methods
+            # currently exist that take more than two operands.
+            # todo: update this to support Ops that do arbitrary functions, not just magic methods.
             ("arg0",NotUsed),
             ("arg1",NotUsed)
         )

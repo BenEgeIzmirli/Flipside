@@ -1,5 +1,5 @@
 from bitarray import bitarray
-from Flipside.LazyClass import LazyClass
+from Flipside.LazyClass import LazyClass,LazyWrapper
 
 # TODO: add encoding option to String class
 
@@ -18,18 +18,15 @@ class Data(bitarray):
         elif type(num) == bytes:
             self.frombytes(num)
         elif isinstance(num, Data):
-            self += num
+            self.__add__(num)
         elif isinstance(num, LazyClass):
             val = num.value
             if type(val) == int:
-                self.extend(format(val, "0{}b".format(num.bitnum)))
-            elif type(val) == bytes:
-                self.frombytes(val)
-            elif type(val) == None:
-                pass
-            else:
-                raise NotImplementedError(
-                    "No support for adding data from DataClass object of type {}".format(type(num)))
+                newbits = num.bitnum
+                if bits != None and newbits != bits:
+                    raise Exception("Conflicting bitnums - the .bitnum attribute of the LazyClass object is not equal to the bits parameter passed to the Data.add method.")
+                bits = newbits
+            self.add(val,bits)
         elif num == None:
             pass
         else:

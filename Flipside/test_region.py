@@ -231,34 +231,22 @@ class TestRegion(TestCase):
             self.assertEqual(out[0],out[1])
             self.assertNotEqual(out[0],out[2])
 
-    def test_merge(self):
+    def test_node_expiry(self):
         class MyRegion(Region):
-            def flip(self):
+            def flip(self,expire_in_flipfunction=False):
                 self["a"] = UInt(8,5)
-                self["b"] = MySubRegion()
-        class MySubRegion(Region):
-            def flip(self):
-                self["placeholder:"] = UInt(8,0)
-                self["c"] = UInt(8,7)
-                self["placeholder:"] = UInt(8,0)
+                self["b"] = UInt(8,7)
+                if expire_in_flipfunction:
+                    self["a"].expire(self["b"])
 
-        class MergeWithOverlap(Region):
-            def flip(self):
-                self["c"] = UInt(8,11)
+        reg = MyRegion(True)
+        reg.generate()
+        self.assertEqual(reg.dataobj.tobytes(),b"\x07\x07")
 
-        r = MyRegion()
-        r.generate()
-        r["b"].merge(MergeWithOverlap)
-        self.assertEqual(r.dataobj.tobytes(),b"\x05\x00\x0b\x00")
-
-        class MergeWithoutOverlap(Region):
-            def flip(self):
-                self["d"] = UInt(8, 11)
-
-        r = MyRegion()
-        r.generate()
-        r["b"].merge(MergeWithoutOverlap)
-        self.assertEqual(r.dataobj.tobytes(),b"\x05\x00\x07\x00\x0b")
+        reg = MyRegion(False)
+        reg.generate()
+        reg["a"].expire(reg["b"])
+        self.assertEqual(reg.dataobj.tobytes(),b"\x07\x07")
 
     def test_merge_predicate(self):
         class MyRegion(Region):
@@ -269,3 +257,57 @@ class TestRegion(TestCase):
         r = MyRegion()
         r.generate()
         self.assertEqual(r.dataobj.tobytes(),b"\x05\x07")
+
+    def test_merge(self):
+        class A(Region):
+            def flip(self):
+                self["a"] = UInt(8,5)
+                self["b"] = ASubRegion()
+        class ASubRegion(Region):
+            def flip(self):
+                self["placeholder:"] = UInt(8,0)
+                self["c"] = UInt(8,7)
+                self["placeholder:"] = UInt(8,0)
+
+        # We want to test the cases 1.1, 1.2, 2.2, and 2.3 from the merge() comments.
+
+        # Test 1.1
+        class B(Region):
+            def flip(self):
+                self["d"] = self["../a"]
+        r = A()
+        r.generate()
+        print(r.tree.display(show_phantom=True))
+        r["b"].merge(B)
+        print(r.tree.display(show_phantom=True))
+        self.assertEqual(r.dataobj.tobytes(),b"\x05\x00\x07\x00\x05")
+
+        # Test 1.2
+        class B(Region):
+            def flip(self):
+                self["c"] = UInt(8,11)
+        r = A()
+        r.generate()
+        r["b"].merge(B)
+        self.assertEqual(r.dataobj.tobytes(),b"\x05\x00\x0b\x00")
+
+        # Test 2.3
+        class B(Region):
+            def flip(self):
+                self["d"] = UInt(8, 11)
+        r = A()
+        r.generate()
+        r["b"].merge(B)
+        self.assertEqual(r.dataobj.tobytes(),b"\x05\x00\x07\x00\x0b")
+
+    def test_basicblock_match(self):
+        class MyRegion(Region):
+            def flip(self):
+                self["a"] = UInt(8,5)
+                self["b"] = Bytes("\x07")
+                self["c"] = RandomAscii(5)
+
+        r = MyRegion()
+        r.generate()
+        match = r.match(b"\x05\x07AAAAA\x69\x69")
+        self.assertIsNotNone(match)

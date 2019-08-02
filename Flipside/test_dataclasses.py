@@ -1,5 +1,6 @@
 from unittest import TestCase
 from Flipside.DataClasses import *
+from Flipside.Data import Data
 
 class TestDataClasses(TestCase):
     def test_laziness(self):
@@ -52,3 +53,35 @@ class TestDataClasses(TestCase):
                 break
         else:
             self.fail("deepcopy()'d LazyClass instances don't have unique values")
+
+    # not comprehensive, just spot check some DataClasses' .match methods for sanity
+    def test_match(self):
+        dc = UInt(8, 0xff)
+        do = Data()
+        do.add(b"\xff")
+        match = dc.match(do)
+        self.assertIsNotNone(match)
+        self.assertEqual(match.match,b"\xff")
+
+        from random import randint
+        dc = UInt(8)
+        do = Data()
+        do.add(bytes([randint(0,0xff)]))
+        match = dc.match(do)
+        self.assertIsNotNone(match)
+        self.assertEqual(match.match,bytes(do))
+
+        dc = Bytes(b"\x01\x02\x03\x04")
+        do = Data()
+        do.add(b"\x01\x02\x03\x04\x05")
+        match = dc.match(do)
+        self.assertIsNotNone(match)
+        self.assertEqual(match.match,b"\x01\x02\x03\x04")
+
+        dc = RandomAscii(8)
+        do = Data()
+        do.add(b"abcdABCDeE")
+        match = dc.match(do)
+        self.assertIsNotNone(match)
+        self.assertEqual(match.match,b"abcdABCD")
+

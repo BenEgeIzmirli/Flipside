@@ -170,15 +170,18 @@ class Traversable(defaultdict):
                 node.data = None
                 #raise Exception("Trying to define or access children of a leaf node: {}".format(identifier))
             newtoken = Token(tokenstr)
-            if not create_automatically:
-                if newtoken.tag not in self.keys():
+            if newtoken.tag not in self.keys():
+                if not create_automatically:
                     raise NodeNotFoundException("{}/{}".format(node.full_name(),repr(newtoken)))
             nodelist = super(defaultdict,node).__getitem__(newtoken.tag)
+            node_was_created = False
             indexerror = None
             try:
-                if not create_automatically:
-                    if newtoken.index not in nodelist.keys():
+                if newtoken.index not in nodelist.keys():
+                    if not create_automatically:
                         raise NodeNotFoundException("{}/{}".format(node.full_name(),repr(newtoken)))
+                    else:
+                        node_was_created = True
                 newnode = nodelist[newtoken.index]
             except IndexError:
                 indexerror = "Failed to find or create node {}:{}".format(newtoken.tag,newtoken.index)
@@ -186,6 +189,8 @@ class Traversable(defaultdict):
                 raise IndexError(indexerror)
             if newnode.parent is None:
                 newnode.parent = node
+            if node_was_created:
+                pass
             node = newnode
             if not node.token:
                 if newtoken.is_indeterminate():
@@ -247,13 +252,19 @@ class Traversable(defaultdict):
 
     def traverse(self, ordered=False, include_body_nodes=False):
         ret = []
+        #print("traverse called on {}".format(self.full_name()))
         if include_body_nodes:
             ret.append(self)
         for trav in self.children(ordered):
             if trav.is_leaf():
                 ret.append(trav)
             else:
-                ret.extend(trav.traverse(ordered))
+                # Phantom nodes are not considered leaf nodes, so we need to consider then
+                # separately here.
+                if ordered is False and trav.phantom:
+                    ret.append(trav)
+                else:
+                    ret.extend(trav.traverse(ordered))
         return ret
 
     def __hash__(self):

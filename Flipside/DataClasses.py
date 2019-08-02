@@ -114,7 +114,7 @@ def Len(thing):
 @BaseClass
 class Bytes(DataClass):
     argspec = (
-        ("b",),
+        ("b",), # type : bytes or bytearray
         ()
     )
 
@@ -137,7 +137,7 @@ class Bytes(DataClass):
 
 class String(Bytes):
     argspec = (
-        ("s",),
+        ("s",), # type : flexible, can be str, or anything that can be cast to bytes
         (
             ("input_encoding" , "ascii"),
         )
