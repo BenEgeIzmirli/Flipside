@@ -300,7 +300,9 @@ class TestRegion(TestCase):
         r["b"].merge(B)
         self.assertEqual(r.dataobj.tobytes(),b"\x05\x00\x07\x00\x0b")
 
-    def test_basicblock_match(self):
+    # This test just confirms that the matching functionality is able to identify
+    # matches for the simplest case, non-cross-referenced terminal nodes.
+    def test_match_terminal_non_xref(self):
         class MyRegion(Region):
             def flip(self):
                 self["a"] = UInt(8,5)
@@ -311,3 +313,90 @@ class TestRegion(TestCase):
         r.generate()
         match = r.match(b"\x05\x07AAAAA\x69\x69")
         self.assertIsNotNone(match)
+        match = r.match(b"\x03\x07AAAAA\x69\x69")
+        self.assertIsNone(match)
+        match = r.match(b"\x05\x09AAAAA\x69\x69")
+        self.assertIsNone(match)
+
+    # This test checks that, if one node is matched already, and another node
+    # as a backward-reference to the first node's value, then the node
+    # successfully ingests and validates the new node.
+    def test_match_terminal_backwards_xref(self):
+        class MyRegion(Region):
+            def flip(self):
+                self["a"] = UInt(8,0,4)
+                self["b"] = RandomAscii(self["a"])
+
+        r = MyRegion()
+        r.generate()
+        match = r.match(b"\x03ABCD")
+        self.assertEqual(match["b"],b"ABC")
+
+    # This test confirms the following properties of the non-terminal matching
+    # functionality:
+    #    - Matches arbitrary-length content greedily
+    #    - Backtracks successfully to satisfy remaining subexpressions
+    def test_match_non_terminal_non_xref(self):
+        class MyRegion(Region):
+            def flip(self):
+                self["a"] = RandomAscii(FS_STAR)
+
+        r = MyRegion()
+        r.generate()
+        match = r.match(b"ABCD")
+        self.assertEqual(match["a"],b"ABCD")
+
+        class MyRegion(Region):
+            def flip(self):
+                self["a"] = RandomAscii(FS_STAR)
+                self["b"] = String("AA")
+
+        r = MyRegion()
+        r.generate()
+        match = r.match(b"ABCDAA")
+        self.assertEqual(match["a"],b"ABCD")
+        self.assertEqual(match["b"],b"AA")
+
+    # The two test cases below, if you can get them working with a generic and
+    # elegantly coded solution, you are a genius. I have thought about this for
+    # a long while, and every approach to supporting forward references in
+    # matching groups requires a complicated recursive resolution that requires
+    # mixed knowledge of the lengths, acceptable values, and already-decided
+    # values of various nodes of either forward-referenced or backward-referenced
+    # variety. Combining this into a concise interface was too difficult a task
+    # for the amount of time I was willing to spend on it, but it would be supremely
+    # cool to see a working solution.
+    # ---------------------------------------
+    # # Tests the case where the region consists only of terminal symbols, but
+    # # the length of the symbols are dependent on forward references.
+    # def test_match_terminal_xref(self):
+    #     class MyRegion(Region):
+    #         def flip(self):
+    #             self["a"] = RandomAscii(self["b"])
+    #             self["b"] = UInt(8,4)
+    #
+    #     r = MyRegion()
+    #     r.generate()
+    #     match = r.match(b"asd\x03")
+    #     self.assertIsNotNone(match)
+    #
+    # # Tests the case where the region consists of a mix of terminal and
+    # # non-terminal symbols, with forward references. This is intended to be
+    # # the most comprehensive test case I can manage.
+    # def test_match_non_terminal_xref(self):
+    #     class MyRegion(Region):
+    #         def flip(self):
+    #             self["a"] = self["c"]*self["e"]
+    #             self["b"] = RandomAscii(self["e"])
+    #             self["c"] = RandomAscii(self["d"])
+    #             self["d"] = UInt(8,0,4)
+    #             self["e"] = UInt(8,0,4)
+    #
+    #     r = MyRegion()
+    #     r.generate()
+    #     match = r.match(b"AAAABCA\x01\x03")
+    #     self.assertEqual(match["a"],b"AAA")
+    #     self.assertEqual(match["b"],b"ABC")
+    #     self.assertEqual(match["c"],b"A")
+    #     self.assertEqual(match["d"],b"\x01")
+    #     self.assertEqual(match["e"],b"\x03")

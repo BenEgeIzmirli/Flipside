@@ -29,13 +29,25 @@ class NodeMeta(LazyClassMeta):
         return lazy_do_iop
 
 class Node(LazyWrapper,metaclass=NodeMeta):
-    argspec = (
-        ("parent_traversable","parent_region"),
-        (
-            ("data",None),
-            ("expired",False)
-        )
-    )
+
+    #--------------------
+    # Argspec
+
+    parent_traversable = Parameter()
+    parent_region = Parameter()
+    data = Parameter(default=None)
+    expired = Parameter(default=False)
+    # argspec = (
+    #     ("parent_traversable","parent_region"),
+    #     (
+    #         ("data",None),
+    #         ("expired",False)
+    #     )
+    # )
+
+    # End Argspec
+    #--------------------
+
     def new_value(self):
         if self.parent_traversable.is_leaf() or self.expired:
             return self.data
@@ -153,9 +165,9 @@ class Node(LazyWrapper,metaclass=NodeMeta):
 # By subclassing Bytes instead of LazyClass, we utilize Bytes as a
 # BaseClass, allowing Xref objects to masquerade as Bytes objects
 # and be added to Data objects.
-class Xref(Bytes):
+class Xref(Bytes,inherit_parameters=False):
+    region = Parameter()
     __is_xref_object__ = True
-    argspec = (("region",),())
     def new_value(self):
         self.region.generate()
         return self.region.dataobj.tobytes()

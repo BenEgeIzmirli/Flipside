@@ -17,18 +17,18 @@ class MAXVAL(metaclass=MAXVALmeta):
     def __str__(self):
         return "MAXVAL"
 
-# TODO: make _Int documentation with visuals for strict, lean, etc (also tests)
+# TODO: make Number documentation with visuals for strict, lean, etc (also tests)
+# TODO: investigate whether custom BaseClass implementation can be replaced with ABC module
 @BaseClass
-class _Int(DataClass):
-    argspec = (
-        ("bitnum",),
-        (
-            ("lower" , None),
-            ("upper" , None),
-            ("lean" , 0.0),
-            ("extremophilia" , 1.0)
-        )
-    )
+class Number(DataClass):
+    _basetype = NotImplemented
+
+    bitnum = Parameter()
+
+    lower = Parameter(default=None)
+    upper = Parameter(default=None)
+    lean = Parameter(default=0.)
+    extremophilia = Parameter(default=1.)
 
     def masquerade(self,wrapper=None):
         if wrapper is None:
@@ -48,7 +48,11 @@ class _Int(DataClass):
         return (a, b)
 
     def _randint(self, lower, upper):
-        return int(betavariate(*self._beta_coefficients()) * (upper - lower + 1)) + lower
+        return self._basetype(betavariate(*self._beta_coefficients()) * (upper - lower + 1)) + lower
+
+@BaseClass
+class IntegerAbstract(Number):
+    pass
 
 # Usage:
 #
@@ -58,7 +62,9 @@ class _Int(DataClass):
 #
 # Any value of V, V1, or V2 can also be MAXVAL, which will always take the value 2**N-1.
 #
-class UInt(_Int):
+class UInt(IntegerAbstract):
+    _basetype = int
+
     def validate(self):
         assert self.bitnum >= 0
         if self.lower is None: # First use case, random number in bit range
@@ -113,10 +119,7 @@ def Len(thing):
 
 @BaseClass
 class Bytes(DataClass):
-    argspec = (
-        ("b",), # type : bytes or bytearray
-        ()
-    )
+    b = Parameter() # type : bytes or bytearray
 
     def new_value(self):
         if not isinstance(self.b,bytes):
@@ -135,13 +138,11 @@ class Bytes(DataClass):
             b[index] = np.random.randint(0,256)
         return bytes(b)
 
-class String(Bytes):
-    argspec = (
-        ("s",), # type : flexible, can be str, or anything that can be cast to bytes
-        (
-            ("input_encoding" , "ascii"),
-        )
-    )
+class String(Bytes,inherit_parameters = False):
+
+    s = Parameter() # type : flexible, can be str, or anything that can be cast to bytes
+
+    input_encoding = Parameter(default="ascii")
 
     def new_value(self):
         if self.config.STRING_STRICTNESS == 1.0:
@@ -276,12 +277,10 @@ class UrlEncodedString(_EscapedString):
             return bytes("%{}".format(charhex[2:]),'ascii')
         return bytes("%{}%{}".format(charhex[:2],charhex[2:]),'ascii')
 
-class _RandomString(String):
+class _RandomString(String,inherit_parameters = False):
     charset = NotImplemented
-    argspec = (
-        ("length",),
-        ()
-    )
+
+    length = Parameter()
 
     def new_value(self):
         if not isinstance(self.length,int):
@@ -331,12 +330,7 @@ class Empty(DataClass):
         raise EmptyNodeError()
 
 class Enum(LazyWrapper):
-    argspec = (
-        (),
-        (
-            ("choices",[]),
-        )
-    )
+    choices = Parameter(default=[])
     def new_value(self):
         return Choose(self.choices)
 
