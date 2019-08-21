@@ -23,6 +23,11 @@ class Parameter:
                 ))
 
     def typecheck(self,obj):
+        # If we have a LazyClass instance, its type is still indeterminate, so we pass the typecheck.
+        # If its resolved type is incompatible with the typing schema, this will be caught when its
+        # value is accessed, through the lazy getter or setter for the attribute.
+        if isinstance(obj,LazyClass):
+            return True
         if not self.typing:
             return True
         return type(obj) in self.typing
@@ -269,7 +274,7 @@ class LazyClass(Deepcopiable,metaclass=LazyClassMeta):
 
     def deepcopy(self):
         args = [getattr(self, "_"+argname) for argname in self.argspec.args]
-        kwargs = [(argname,getattr(self, "_"+argname)) for argname,v in self.argspec.kwargs()]
+        kwargs = [(argname,getattr(self, "_"+argname)) for argname,v in self.argspec.kwargs.items()]
         args = [arg.deepcopy() if isinstance(arg,Deepcopiable) else arg for arg in args]
         kwargs = {name:(v.deepcopy() if isinstance(v,Deepcopiable) else v) for name,v in kwargs}
         return self.__class__(*args,**kwargs)

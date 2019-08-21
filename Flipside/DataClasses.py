@@ -5,13 +5,13 @@ from Flipside.Config import Config
 from Flipside.UnicodeSubstitutions import *
 from Flipside.Stats import *
 
-class MAXVALmeta(type):
+class MAXVALtype(type):
     def __repr__(self):
         return "MAXVAL"
     def __str__(self):
         return "MAXVAL"
 
-class MAXVAL(metaclass=MAXVALmeta):
+class MAXVAL(metaclass=MAXVALtype):
     def __repr__(self):
         return "MAXVAL"
     def __str__(self):
@@ -23,12 +23,12 @@ class MAXVAL(metaclass=MAXVALmeta):
 class Number(DataClass):
     _basetype = NotImplemented
 
-    bitnum = Parameter()
+    bitnum = Parameter(typing=[int])
 
-    lower = Parameter(default=None)
-    upper = Parameter(default=None)
-    lean = Parameter(default=0.)
-    extremophilia = Parameter(default=1.)
+    lower = Parameter(default=None,typing=[int,type(None),MAXVALtype])
+    upper = Parameter(default=None,typing=[int,type(None),MAXVALtype])
+    lean = Parameter(default=0.,typing=[int,float])
+    extremophilia = Parameter(default=1.,typing=[int,float])
 
     def masquerade(self,wrapper=None):
         if wrapper is None:
@@ -119,7 +119,7 @@ def Len(thing):
 
 @BaseClass
 class Bytes(DataClass):
-    b = Parameter() # type : bytes or bytearray
+    b = Parameter(typing=[bytes,bytearray])
 
     def new_value(self):
         if not isinstance(self.b,bytes):
@@ -142,7 +142,7 @@ class String(Bytes,inherit_parameters = False):
 
     s = Parameter() # type : flexible, can be str, or anything that can be cast to bytes
 
-    input_encoding = Parameter(default="ascii")
+    input_encoding = Parameter(default="ascii",typing=[str])
 
     def new_value(self):
         if self.config.STRING_STRICTNESS == 1.0:
@@ -280,7 +280,7 @@ class UrlEncodedString(_EscapedString):
 class _RandomString(String,inherit_parameters = False):
     charset = NotImplemented
 
-    length = Parameter()
+    length = Parameter(typing=[int])
 
     def new_value(self):
         if not isinstance(self.length,int):
