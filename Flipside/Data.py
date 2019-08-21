@@ -37,7 +37,7 @@ class Data(bitarray):
 
     def __repr__(self):
         ret = "Data"
-        bitnum = len(self)
+        bitnum = self.length()
         bytenum = bitnum // 8
         if bytenum or bitnum:
             bytestr = "{} bytes".format(bytenum) if bytenum else ""

@@ -17,6 +17,18 @@ class MAXVAL(metaclass=MAXVALtype):
     def __str__(self):
         return "MAXVAL"
 
+class MINVALtype(type):
+    def __repr__(self):
+        return "MINVAL"
+    def __str__(self):
+        return "MINVAL"
+
+class MINVAL(metaclass=MINVALtype):
+    def __repr__(self):
+        return "MINVAL"
+    def __str__(self):
+        return "MINVAL"
+
 # TODO: make Number documentation with visuals for strict, lean, etc (also tests)
 # TODO: investigate whether custom BaseClass implementation can be replaced with ABC module
 @BaseClass
@@ -25,8 +37,8 @@ class Number(DataClass):
 
     bitnum = Parameter(typing=[int])
 
-    lower = Parameter(default=None,typing=[int,type(None),MAXVALtype])
-    upper = Parameter(default=None,typing=[int,type(None),MAXVALtype])
+    lower = Parameter(default=None,typing=[int,type(None),MAXVALtype,MINVALtype])
+    upper = Parameter(default=None,typing=[int,type(None),MAXVALtype,MINVALtype])
     lean = Parameter(default=0.,typing=[int,float])
     extremophilia = Parameter(default=1.,typing=[int,float])
 
@@ -50,6 +62,48 @@ class Number(DataClass):
     def _randint(self, lower, upper):
         return self._basetype(betavariate(*self._beta_coefficients()) * (upper - lower + 1)) + lower
 
+    def validate(self):
+        assert self.bitnum >= 0
+        if self.lower is None: # First use case, random number in bit range
+            self.lower = self.minval
+            self.upper = self.maxval
+        else:
+            if self.lower is MAXVAL:
+                self.lower = self.maxval
+            elif self.lower is MINVAL:
+                self.lower = self.minval
+            if self.upper is None: # Second use case, specifically the value in self.lower
+                self.upper = self.lower
+            else: # Third use case, value between self.lower and self.upper
+                if self.upper is MAXVAL:
+                    self.upper = self.maxval
+                elif self.upper is MINVAL:
+                    self.upper = self.minval
+
+        self.validate_bounds()
+
+    @property
+    def minval(self):
+        raise NotImplementedError()
+
+    @property
+    def maxval(self):
+        raise NotImplementedError()
+
+    def validate_bounds(self):
+        raise NotImplementedError()
+
+    def match(self, dataobj):
+        # TODO: this call to validate() may introduce unnecessary overhead.
+        self.validate()
+        ret = Match(dataobj)
+        if dataobj.length() < self.bitnum:
+            return ret
+        match_int = int(dataobj[:self.bitnum].to01(),2)
+        if match_int >= self.lower and match_int <= self.upper:
+            ret.length = self.bitnum
+        return ret
+
 @BaseClass
 class IntegerAbstract(Number):
     pass
@@ -65,20 +119,7 @@ class IntegerAbstract(Number):
 class UInt(IntegerAbstract):
     _basetype = int
 
-    def validate(self):
-        assert self.bitnum >= 0
-        if self.lower is None: # First use case, random number in bit range
-            self.lower = 0
-            self.upper = 2 ** self.bitnum - 1
-        else:
-            if self.lower is MAXVAL:
-                self.lower = 2 ** self.bitnum - 1
-            if self.upper is None: # Second use case, specifically the value in self.lower
-                self.upper = self.lower
-            else: # Third use case, value between self.lower and self.upper
-                if self.upper is MAXVAL:
-                    self.upper = 2 ** self.bitnum - 1
-
+    def validate_bounds(self):
         if not (type(self.lower) == type(self.upper) == int):
             raise Exception("The lower and upper bounds must either be ints, or LazyClass objects that solidify to int values.")
         if not self.lower <= self.upper:
@@ -87,6 +128,15 @@ class UInt(IntegerAbstract):
             raise Exception("The lower bound of a UInt object must be positive. To represent negative numbers, use SInt.")
         if not 2 ** self.bitnum > self.upper:
             raise Exception("Unable to reperesent the number {} with {} bits.".format(self.upper,self.bitnum))
+
+    minval = 0
+
+    _maxval = None
+    @property
+    def maxval(self):
+        if self._maxval is None:
+            self._maxval = 2 ** self.bitnum - 1
+        return self._maxval
 
     def new_value(self):
         self.validate()
