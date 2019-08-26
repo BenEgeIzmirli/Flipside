@@ -55,7 +55,7 @@ class TestDataClasses(TestCase):
             self.fail("deepcopy()'d LazyClass instances don't have unique values")
 
     # not comprehensive, just spot check some DataClasses' .match methods for sanity
-    def test_match(self):
+    def test_match_basic(self):
         dc = UInt(8, 0xff)
         do = Data()
         do.add(b"\xff")
@@ -97,12 +97,23 @@ class TestDataClasses(TestCase):
         do.add(b"\x01\x02\x03\x04\x05")
         match = dc.match(do)
         self.assertIsNotNone(match)
-        self.assertEqual(match.match.tobytes(),b"\x01\x02\x03\x04")
+        self.assertEqual(match.matched_dataobj.tobytes(),b"\x01\x02\x03\x04")
 
         dc = RandomAscii(8)
         do = Data()
         do.add(b"abcdABCDeE")
         match = dc.match(do)
         self.assertIsNotNone(match)
-        self.assertEqual(match.match.tobytes(),b"abcdABCD")
+        self.assertEqual(match.matched_dataobj.tobytes(),b"abcdABCD")
 
+    # Check that a DataClasses with indeterminate lengths or values match successfully
+    def test_match_indeterminate(self):
+        dc = RandomAscii(STAR)
+        do = Data()
+        do.add(b"Here is an ASCII string.\x00")
+        match = dc.match(do)
+        self.assertIsNotNone(match)
+        self.assertIsNotNone(match.matched_dataobj)
+        self.assertEqual(match.matched_dataobj.tobytes(),b"\xff")
+
+        # UInt(8,1,0xff)*STAR

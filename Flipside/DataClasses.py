@@ -4,30 +4,7 @@ from random import betavariate
 from Flipside.Config import Config
 from Flipside.UnicodeSubstitutions import *
 from Flipside.Stats import *
-
-class MAXVALtype(type):
-    def __repr__(self):
-        return "MAXVAL"
-    def __str__(self):
-        return "MAXVAL"
-
-class MAXVAL(metaclass=MAXVALtype):
-    def __repr__(self):
-        return "MAXVAL"
-    def __str__(self):
-        return "MAXVAL"
-
-class MINVALtype(type):
-    def __repr__(self):
-        return "MINVAL"
-    def __str__(self):
-        return "MINVAL"
-
-class MINVAL(metaclass=MINVALtype):
-    def __repr__(self):
-        return "MINVAL"
-    def __str__(self):
-        return "MINVAL"
+from Flipside.Syntax import *
 
 # TODO: make Number documentation with visuals for strict, lean, etc (also tests)
 # TODO: investigate whether custom BaseClass implementation can be replaced with ABC module
@@ -170,6 +147,16 @@ def Len(thing):
 @BaseClass
 class Bytes(DataClass):
     b = Parameter(typing=[bytes,bytearray])
+
+    def match(self,dataobj):
+        ret = Match(dataobj)
+        if dataobj.length()//8 < len(self.b):
+            return ret
+        match = dataobj[:len(self.b)*8]
+        match_bytes = match.tobytes()
+        if match_bytes == bytes(self.b):
+            ret.length = match.length()
+        return ret
 
     def new_value(self):
         if not isinstance(self.b,bytes):
@@ -330,11 +317,22 @@ class UrlEncodedString(_EscapedString):
 class _RandomString(String,inherit_parameters = False):
     charset = NotImplemented
 
-    length = Parameter(typing=[int])
+    length = Parameter(typing=[int,STARtype,PLUStype,QMARKtype])
 
+    def match(self,dataobj):
+        ret = Match(dataobj)
+        if dataobj.length()//8 < self.length:
+            return ret
+        for i in range(self.length):
+            if chr(int(dataobj.get_byte(i),2)) not in self.charset:
+                break
+        else:
+            ret.length = self.length*8
+            return ret
+        return ret
+
+    @property
     def new_value(self):
-        if not isinstance(self.length,int):
-            raise Exception("Length of a RandomString object must be an int or int-representing LazyClass instance.")
         self.input_encoding = "ascii"
         length = self.length
         length_strictness = self.config.RANDOMSTRING_LENGTH_STRICTNESS
@@ -345,16 +343,20 @@ class _RandomString(String,inherit_parameters = False):
                 bitnum += 1
             with self.config.set("INTEGER_STRICTNESS",length_strictness):
                 length = UInt(bitnum,length).value
-        chars = list(self.charset.keys())
-        weights = np.array(list(self.charset.values()))
+        charset = self.charset#{k:v for k,v in self.charset.items() if k != self.terminator}
+        chars = list(charset.keys())
+        weights = np.array(list(charset.values()))
         weights /= sum(weights)
-        self.s = b''.join(list([bytes(cp,self.config.STRING_OUTPUT_ENCODING) for cp in np.random.choice(chars,length,p=weights)]))
+        self.s = b''.join(
+            [bytes(cp,self.config.STRING_OUTPUT_ENCODING)
+             for cp in np.random.choice(chars,length,p=weights)]
+        )
         return super().new_value()
 
 class RandomAscii(_RandomString):
-    charset = {chr(i):1. for i in range(128)}
+    charset = {chr(i):1. for i in range(1,128)}
 
-class RandomAsciiWhitespace(_RandomString):
+class RandomAsciiWhitespace(RandomAscii):
     charset = {
         chr(0x20) : 1.0,
         chr(0x09) : 1.0,
@@ -362,7 +364,7 @@ class RandomAsciiWhitespace(_RandomString):
         chr(0x0d) : 1.0
     }
 
-class RandomPrintableAscii(_RandomString):
+class RandomPrintableAscii(RandomAscii):
     charset = {chr(i):1. for i in range(0x20,0x7d)}
 
 class RandomUrlChars(_RandomString):
