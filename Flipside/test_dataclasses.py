@@ -54,6 +54,21 @@ class TestDataClasses(TestCase):
         else:
             self.fail("deepcopy()'d LazyClass instances don't have unique values")
 
+    def test_signed_integers(self):
+        for i in range(100):
+            a = SInt(8)
+            if a<-128 or a>127:
+                self.fail("{} is an invalid value for an 8-bit signed integer".format(a.value))
+
+    def test_lazy_conditionals(self):
+        for i in range(20):
+            a = UInt(8)
+            b = If(a>128,String("greater"),String("less than"))
+            if a.value > 128:
+                self.assertEqual(b.value,b"greater")
+            else:
+                self.assertEqual(b.value,b"less than")
+
     # not comprehensive, just spot check some DataClasses' .match methods for sanity
     def test_match_basic(self):
         dc = UInt(8, 0xff)
@@ -117,3 +132,44 @@ class TestDataClasses(TestCase):
         self.assertEqual(match.matched_dataobj.tobytes(),b"\xff")
 
         # UInt(8,1,0xff)*STAR
+
+    def test_baseclass(self):
+        @BaseClass
+        class D1(DataClass):
+            def new_value(self):
+                return "D1"
+        class D1_1(D1):
+            def new_value(self):
+                return "D1_1"
+        @BaseClass
+        class D1_2(D1):
+            def new_value(self):
+                return "D1_2"
+        class D1_2_1(D1_2):
+            def new_value(self):
+                return "D1_2_1"
+        class D1_2_2(D1_2):
+            def new_value(self):
+                return "D1_2_2"
+        @BaseClass
+        class D2(DataClass):
+            def new_value(self):
+                return "D2"
+
+        self.assertTrue(isinstance(D1_1(),D1))
+        self.assertTrue(isinstance(D1_2_1(),D1_2))
+        self.assertTrue(isinstance(D1_2_1(),D1))
+
+        self.assertTrue(D1_1().baseclass() is D1,str(D1_1().baseclass()))
+        self.assertTrue(D1_2_1().baseclass() is D1_2,str(D1_2_1().baseclass()))
+
+        try:
+            print((D1()+D2()).baseclass())
+            self.fail()
+        except DataClassMixingError:
+            pass
+        except:
+            raise
+
+        self.assertTrue((D1_2_1()+D1_2_2()).baseclass() is D1_2)
+

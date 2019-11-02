@@ -138,10 +138,6 @@ class Traversable(defaultdict):
         if self.parent is None:
             return ""
         return self.parent.full_name() + "/" + self.name()
-        # heritage = [self]
-        # while heritage[-1].parent:
-        #     heritage.append(heritage[-1].parent)
-        # return "/" + "/".join(node.name() for node in reversed(heritage))
 
     def is_leaf(self):
         return len(self.keys()) == 0 and not self.phantom # self.data != None

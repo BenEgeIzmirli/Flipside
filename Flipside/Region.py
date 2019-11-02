@@ -1,11 +1,10 @@
 from Flipside.Traversable import Traversable, Token
 from Flipside.Data import Data
 from Flipside.LazyClass import *
-from Flipside.DataClasses import UInt,Bytes
+from Flipside.DataClasses import UInt,Bytes,Conditional
 from Flipside.MagicMethods import IOPS_TO_OPS
 from Flipside.Config import Config
 from Flipside.Stats import *
-from Flipside.Interfaces import Deepcopiable
 import logging
 import sys
 import random
@@ -20,7 +19,7 @@ class NodeMeta(LazyClassMeta):
     @classmethod
     def do_iop(mcs,funcname):
         def lazy_do_iop(self,*args):
-            if self.solidified:
+            if self.solidified["value"]:
                 self._value = mcs.do_constraining_operation(funcname)(self,*args)
                 return self
             op = Op(self._data,funcname,*args)
@@ -30,6 +29,8 @@ class NodeMeta(LazyClassMeta):
 
 class Node(LazyWrapper,metaclass=NodeMeta):
 
+    __is_node_object__ = True
+
     #--------------------
     # Argspec
 
@@ -37,29 +38,76 @@ class Node(LazyWrapper,metaclass=NodeMeta):
     parent_region = Parameter()
     data = Parameter(default=None)
     expired = Parameter(default=False)
-    # argspec = (
-    #     ("parent_traversable","parent_region"),
-    #     (
-    #         ("data",None),
-    #         ("expired",False)
-    #     )
-    # )
 
     # End Argspec
     #--------------------
 
     def new_value(self):
         if self.parent_traversable.is_leaf() or self.expired:
-            return self.data
+            ret = self.data
+            # This allows the merging of subregions when a Conditional object
+            # returns a Region object
+            if isinstance(ret,Region):
+                print("merging into {}".format(repr(self)))
+                #self.remove()
+                self.merge(type(ret),ret.flip_args,ret.flip_kwargs)
+            else:
+                return ret
         return self.solidify()
+
+    def bitlength(self):
+        if self.parent_traversable.is_leaf() or self.expired:
+            return self._data.length
+        ret = 0
+        for node in self.parent_traversable.traverse(True):
+            if node.is_leaf() or node.expired:
+                ret += node.length
+        return ret
+
+    def is_numeric(self):
+        if self.parent_traversable.is_leaf() or self.expired:
+            return self._data.is_numeric()
+        return False
 
     def solidify(self):
         return self.parent_region._getdataobj(self.parent_traversable)
 
+    def do_match(self,dataobj):
+        if self.parent_traversable.is_leaf() or self.expired:
+            ret = self._data.match(dataobj)
+            return (self._data._match,ret.length)
+        length = 0
+        for child in self.parent_traversable.traverse(True):
+            childmatch = child.data.match(dataobj[length:])
+            if childmatch.length is None:
+                return None
+            length += childmatch.length
+        return (dataobj[:length],length)
+
+    def _transfer_match_result_recursive(self):
+        if self.parent_traversable.is_leaf() or self.expired:
+            self._data._value = self._data._match
+            self._data.solidified["value"] = True
+        for child in self.parent_traversable.traverse(True):
+            child.data._transfer_match_result_recursive()
+
+    def value_tree(self):
+        ret = Traversable()
+        if self.parent_traversable.is_leaf() or self.expired:
+            nodepath = self.parent_traversable.full_name()
+            node = self
+            ret[nodepath] = node.data
+        for child in self.parent_traversable.traverse(True):
+            nodepath = child.full_name()
+            node = child.data
+            ret[nodepath] = node.data
+        return ret
+
     def expire(self,newnode):
         assert isinstance(newnode,Node)
         self.expired = True
-        self.solidified = False
+        self.solidified["length"] = False
+        self.solidified["value"] = False
         self.data = newnode
 
     @property
@@ -67,24 +115,56 @@ class Node(LazyWrapper,metaclass=NodeMeta):
         try:
             return super()._getvalue()
         except FailedNode as e:
-            failednode = str(e)
+            raise FailedNode(str(e)) from e
+            # failednode = str(e)
         except Exception as e:
             raise FailedNode(self.parent_traversable.full_name()) from e
-        raise FailedNode(failednode)
+        # raise FailedNode(failednode)
 
-    def merge(self,regionclass):
+    def remove(self):
+        for child in self.parent_traversable.children(False):
+            self.parent_traversable.remove(child)
+        self.parent_traversable.data = None
+        self.parent_traversable.phantom = True
+
+        self.data = None
+
+    @property
+    def length(self):
+        try:
+            return super()._getlength()
+        except FailedNode as e:
+            raise FailedNode(str(e)) from e
+            # failednode = str(e)
+        except Exception as e:
+            raise FailedNode(self.parent_traversable.full_name()) from e
+        # raise FailedNode(failednode)
+
+    def merge(self,regionclass,flip_args=(),flip_kwargs={}):
+        print("AAA merging into  {}".format(repr(self)))
         if not isinstance(regionclass,type):
             raise Exception("merge() takes a Region class definition, not an instantiated object.")
         if not issubclass(regionclass,Region):
             raise Exception("merge() requires a Region class definition as an argument.")
-        if not self.parent_traversable.phantom and self.parent_traversable.is_leaf():
-            raise Exception("Failed to merge Region of type {} into node {} because it is a leaf node.".format(
-                regionclass.__name__,self.parent_traversable.full_name()))
+
+        # if not self.parent_traversable.phantom and self.parent_traversable.is_leaf():
+        #     raise Exception("Failed to merge Region of type {} into node {} because it is a leaf node.".format(
+        #         regionclass.__name__,self.parent_traversable.full_name()))
 
         # may need to subclass here... we'll see if anything goes wrong when I do it this way.
-        # regionclass = type(regionclass.__name__,(regionclass,),{"__merge_predicate__",self.parent_traversable.full_name()})
+        # UPDATE: yeah, stuff goes wrong if I do this without subclassing. The issue arises when
+        #    the user tries to merge a class definition that has previously been instantiated.
+        #    Because the .tree attribute is set inside the __new__ function of the Region class,
+        #    and because the __merge_predicate__ is only factored into the tree for merging at
+        #    that point, the __merge_predicate__ is never factored into the tree if the .tree
+        #    attribute is already set.
+        # UPDATE2: not sure about the comment above. Stay tuned.
+        # regionclass = type(regionclass.__name__,(regionclass,),{"__merge_predicate__":self.parent_traversable.full_name()})
+
+        old_merge_predicate = regionclass.__merge_predicate__
+
         regionclass.__merge_predicate__ = self.parent_traversable.full_name()
-        Bregion = regionclass()
+        Bregion = regionclass(*flip_args,**flip_kwargs)
         Bregion.generate()
         B = Bregion.tree
 
@@ -104,7 +184,7 @@ class Node(LazyWrapper,metaclass=NodeMeta):
         #         2. Ensure that the .phantom attribute of the A node's Traversable is False
         #         3. Add the A node to the .order attribute of its parent Traversable
 
-        # todo: this is a very inefficient implementation and needs to be optimized.
+        # todo: this is an inefficient implementation and should be optimized.
         #       Preferably, the merge should be done starting from the deepest modified node.
         A = self.parent_region
 
@@ -138,10 +218,21 @@ class Node(LazyWrapper,metaclass=NodeMeta):
 
         # At this point, B should be fully merged into A.
 
+        regionclass.__merge_predicate__ = old_merge_predicate
 
+    _show_expired_nodes = False
     def __repr__(self):
-        #return "Node({})[{}])".format(self.parent_traversable.full_name(),repr(getattr(self,"__data")))
-        return repr(self._data)
+        ret = "Node({})".format(self.parent_traversable.full_name())
+        if self.expired:
+            if self._show_expired_nodes:
+                ret = "Expired"+ret+"->"
+            else:
+                ret = ""
+            return ret+repr(self._data)
+        ret += "[{}]".format(repr(self._data))
+        if self.parent_traversable.phantom:
+            return "Phantom"+ret
+        return ret
 
     def __oprepr__(self):
         return self.parent_traversable.full_name()
@@ -168,9 +259,13 @@ class Node(LazyWrapper,metaclass=NodeMeta):
 class Xref(Bytes,inherit_parameters=False):
     region = Parameter()
     __is_xref_object__ = True
+
     def new_value(self):
         self.region.generate()
         return self.region.dataobj.tobytes()
+
+    def bitlength(self):
+        raise NotImplementedError()
 
 class RegionTraversable(Traversable):
     def _getdata(self):
@@ -203,26 +298,6 @@ class RegionMeta(type):
                 config[configname] = attrs[configname]
         attrs["config_delta"] = config
 
-    @staticmethod
-    def trace(name, func):
-        def tracer(frame, event, arg):
-            if event == "line":
-                funcname = frame.f_code.co_name
-                if funcname == name:
-                    filename = frame.f_code.co_filename
-                    lineno = frame.f_lineno
-                    # print("line: ", lineno)
-                    # print("file: ", filename)
-                    # print("hash: {}".format(hash("{}:{}".format(filename, frame.f_lineno))))
-            return tracer
-        def trace_wrapper(self, *args, **kwargs):
-            sys.settrace(tracer)
-            ret = func(self, *args, **kwargs)
-            sys.settrace(None)
-            return ret
-
-        return trace_wrapper
-
 class Region(metaclass=RegionMeta):
     # Because of Python's import system, I can't do isinstance(obj,Region) in
     # the LazyClass.py file. So, instead of that, I just check for the presence
@@ -249,9 +324,9 @@ class Region(metaclass=RegionMeta):
     def __new__(cls,*args,**kwargs):
         if not hasattr(cls,"tree"):
             cls.tree = cls.traversable_class()
-            if cls.__merge_predicate__ is not None:
-                cls.tree = cls.tree[cls.__merge_predicate__]
             cls.solidified = [False]
+        if cls.__merge_predicate__ is not None:
+            cls.tree = cls.tree[cls.__merge_predicate__]
         return object.__new__(cls)
     
     def __init__(self,*args,**kwargs):
@@ -298,6 +373,7 @@ class Region(metaclass=RegionMeta):
             if newvalue is node:
                 return
 
+            # todo: replace this with Node's .expire functionality
             # Now, we need to recurse through this node and all of its
             # dependencies, replacing references to the target node (the
             # one being assigned a new value) with the previous value
@@ -317,8 +393,9 @@ class Region(metaclass=RegionMeta):
             # statement, and to the new node on the LHS.
             newvalue.replace_all(node,node._data)
         node.data = newvalue
-        node.solidified = False
+        node.solidified = {"length":False,"value":False}
         if isinstance(newvalue, Region):
+            # todo: replace this logic with a Node.merge() function call
             newvalue.tree = self.tree
             newvalue.base = trav
             newvalue.do_flip()
@@ -345,6 +422,40 @@ class Region(metaclass=RegionMeta):
 
     def flip(self,*args,**kwargs):
         raise NotImplementedError()
+
+    def match(self,bytesobj):
+        d = Data()
+        d.add(bytesobj)
+
+        # enable forced matching mode on all Node objects in this tree
+        for child in self.tree.traverse(True):
+            node = child.data
+            node._force_matching_mode = True
+
+        ret = self["/"].match(d)
+
+        # disable forced matching mode on all Node objects in this tree
+        for child in self.tree.traverse(True):
+            node = child.data
+            node._force_matching_mode = True
+
+        return ret
+
+    def parse(self,bytesobj):
+        matchresult = self.match(bytesobj)
+        if matchresult.length is None:
+            # todo: replace with ParseFailedException
+            return None
+        if matchresult.length != len(bytesobj)*8:
+            return None
+        self["/"]._transfer_match_result_recursive()
+        return self["/"].value_tree()
+
+    def __repr__(self):
+        ret = self.__class__.__name__
+        args = ",".join([repr(arg) for arg in self.flip_args])
+        kwargs = ",".join([argname+"="+repr(kwarg) for argname,kwarg in self.flip_kwargs])
+        return ret + "({})".format(",".join(list(filter(None,[args,kwargs]))))
 
     def mangle(self):
         if self.config.TREE_MANGLE_STRICTNESS == 1.0:

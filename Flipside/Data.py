@@ -18,13 +18,16 @@ class Data(bitarray):
         elif type(num) == bytes:
             self.frombytes(num)
         elif isinstance(num, Data):
-            self.__add__(num)
+            # self.__add__(num)
+            self.extend(num.to01())
         elif isinstance(num, LazyClass):
             val = num.value
             if type(val) == int:
-                newbits = num.bitnum
+                newbits = num.length
+                if newbits is None:
+                    raise Exception("The object [{}] does not have a bitlength.".format(repr(num)))
                 if bits != None and newbits != bits:
-                    raise Exception("Conflicting bitnums - the .bitnum attribute of the LazyClass object is not equal to the bits parameter passed to the Data.add method.")
+                    raise Exception("Conflicting lengths - the .length attribute of the LazyClass object is not equal to the bits parameter passed to the Data.add method.")
                 bits = newbits
             self.add(val,bits)
         elif num == None:
@@ -86,5 +89,20 @@ class Data(bitarray):
     def byte_aligned(self):
         return len(self) // 8 == 0
 
-    def __len__(self):
-        return super().__len__()//8
+    # These are necessary because the API for __len__ seems to change depending on how the bitarray was initialized.
+    def bitlength(self):
+        address, size, endianness, unused, allocated = self.buffer_info()
+        return 8*size-unused
+        #return len(self.to01())
+    def bytelength(self):
+        address, size, endianness, unused, allocated = self.buffer_info()
+        return size
+
+    def align_to(self,bitcount,fillbit=0):
+        extrabits = bitcount-(self.bitlength()%bitcount)
+        if extrabits > 0:
+            extra01 = "{{:{}<{}}}".format(fillbit,extrabits)
+            self.extend(extra01.format(''))
+    #
+    # def __len__(self):
+    #     return super().__len__()//8

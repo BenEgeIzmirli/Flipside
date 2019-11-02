@@ -10,11 +10,11 @@ class _NoDefault:
 class Parameter:
     def __init__(self,
                  default=_NoDefault,
-                 value_affects_length=False,
+                 value_affects=[],
                  typing=None):
         self.is_kwarg = default is not _NoDefault
         self.default = default
-        self.value_affects_length = value_affects_length
+        self.value_affects = value_affects
         self.typing = typing
         if typing and self.is_kwarg:
             if not self.typecheck(default):
@@ -131,13 +131,33 @@ class LazyClassMeta(type):
         def getter(self):
             ret = getattr(self, _attrname)
             if isinstance(ret, LazyClass):
+                # if self._matching_mode:
+                #     # at this point, ret is guaranteed to be a LazyClass, and since we are in matching mode,
+                #     # we need to return the object's _match attribute instead of its value attribute.
+                #     # However, we first need to do some logic to identify whether the object is unmatched,
+                #     # that is, a forward reference. To do this, we will call into a recursive function that
+                #     # determines whether any objects in the dependency tree of this object contain unmatched
+                #     # forward references.
+                #
+                #     # Let's say we have a situation like self["a"] = UInt(8,5) and self["b"] = self["a"]+1.
+                #     # We have matched for self["a"] (successfully), and self["b"] is currently being matched.
+                #     # The do_match function in the Node object containing the Op(self["a"],"__add__",1) will
+                #     # be called. The do_match function will reference the dependency [...]
+                #
+                #     if ret._match is None:
+                #         # todo: right now this disallows all forward references in matching mode. Instead,
+                #         #       it should only disallow length-affecting forward references.
+                #         raise Exception("Forward references not supported in matching mode.")
+                #
+                #     ret = ret._match
+                # else:
+                #
                 ret = ret.value
             if not self.argspec[attrname].typecheck(ret):
                 raise Exception("Parameter {} resolved to a value with type {}, which is illegal according to the typing schema.".format(
                     attrname,type(ret)
                 ))
             return ret
-
         return getter
 
     @staticmethod
@@ -172,9 +192,15 @@ class LazyClassMeta(type):
                     if hasattr(newval,"__is_region_object__"): #if isinstance(newval,Region):
                         newval = newval.__xref_class__(newval) #Xref(newval)
             if isinstance(newval, LazyClass):
-                self.dependencies[attrname] = newval
-            elif attrname in self.dependencies:
-                del self.dependencies[attrname]
+                for va in self.argspec[attrname].value_affects:
+                    self.dependencies[va][attrname] = newval
+                    self.all_dependencies[attrname] = newval
+            else:
+                for va in self.argspec[attrname].value_affects:
+                    if attrname in self.dependencies[va]:
+                        del self.dependencies[va][attrname]
+                    if attrname in self.all_dependencies:
+                        del self.all_dependencies[attrname]
             setattr(self, _attrname, newval)
 
         return setter
@@ -211,7 +237,7 @@ class LazyClassMeta(type):
     @classmethod
     def do_lazy_operation(mcs, funcname):
         def lazy_do(self, *args):
-            if self.solidified:
+            if self.solidified["value"]:
                 self._value = mcs.do_constraining_operation(funcname)(self, *args)
                 return self
             return Op(self, funcname, *args)
@@ -234,21 +260,43 @@ class LazyClass(Deepcopiable,metaclass=LazyClassMeta):
     def __init__(self, *args, **kwargs):
         # holds a lazily-computed concrete value
         self._value = None
-        # set to True once a concrete value is assigned to self._value
-        self.solidified = False
+        # holds a lazily-computed concrete value
+        self._length = None
+        # holds a lazily-matched concrete value
+        self._match = None
+
+        # affects logic of the lazy getters and setters as instantiated by LazyClassMeta
+        self._matching_mode = False
+
+        # if set to True, forces the node into matching mode. _matching_mode is enabled and
+        # disabled by the match() function, while this will only ever be set manually and
+        # externally.
+        self._force_matching_mode = False
+
+        # set to True once a concrete value is assigned to self._value or self._length
+        self.solidified = {"length":False,"value":False}
+
         # set to True if it has started to solidify, but has not finished. This
         # allows the detection of cyclical dependency loops.
-        self.being_solidified = False
+        self.being_solidified = {"length":False,"value":False}
 
-        # the core dictionary that holds an up-to-date list of LazyClass objects that need
-        # to be solidified before this one can be solidified.
-        self.dependencies = {}
+        # the core dictionary that holds an up-to-date set of LazyClass objects that need
+        # to be solidified before this one can be solidified. This is indexed first wrt
+        # the dependency domain ("value"/"length"), then wrt the name of the attribute.
+        self.dependencies = {"length":{},"value":{}}
+
+        # this holds the union of the dependencies from all dependency domains, indexed
+        # wrt the name of the attribute.
+        self.all_dependencies = {}
 
         # These are for the __repr__ function to output more meaningful strings.
         self.display_args = []
         self.display_kwargs = OrderedDict()
 
         self.config = Config.freeze()
+
+        self._baseclass = None
+        self.is_baseclass = False
 
         handled = {argname:False for argname in self.argspec}
         for i,argname in enumerate(self.argspec):
@@ -280,25 +328,62 @@ class LazyClass(Deepcopiable,metaclass=LazyClassMeta):
         return self.__class__(*args,**kwargs)
 
     def _getvalue(self):
-        if self.solidified:
+        if self._matching_mode or self._force_matching_mode:
+            if self._match is None:
+                raise FutureReferenceException("Future references in matching mode not yet implemented.")
+            return self._match
+        if self.solidified["value"]:
             return self._value
-        if self.being_solidified:
-            raise CyclicalDependencyError(repr(self))
-        self.being_solidified = True
+        if self.being_solidified["value"]:
+            raise CyclicalDependencyError("value of " + repr(self))
+        self.being_solidified["value"] = True
         raise_cyclical = None
         try:
             self._value = self.new_value()
         except CyclicalDependencyError as e:
             raise_cyclical = str(e)
         if raise_cyclical:
-            raise CyclicalDependencyError(repr(self) + " -> " + raise_cyclical)
-        if isinstance(self, LazyWrapper):
-            self.masquerade()
-        self.solidified = True
-        self.being_solidified = False
+            raise CyclicalDependencyError("value of " + repr(self) + " -> " + raise_cyclical)
+        self.solidified["value"] = True
+        self.being_solidified["value"] = False
         return self._value
 
     value = property(fget=_getvalue)
+
+    def _getlength(self):
+        if self.solidified["length"]:
+            return self._length
+        if self.being_solidified["length"]:
+            raise CyclicalDependencyError("length of " + repr(self))
+        self.being_solidified["length"] = True
+        raise_cyclical = None
+        try:
+            self._length = self.bitlength()
+        except CyclicalDependencyError as e:
+            raise_cyclical = str(e)
+        if raise_cyclical:
+            raise CyclicalDependencyError("length of " + repr(self) + " -> " + raise_cyclical)
+        self.solidified["length"] = True
+        self.being_solidified["length"] = False
+        return self._length
+
+    length = property(fget=_getlength)
+
+    def match(self,dataobj):
+        self._matching_mode = True
+        matchresult = self.do_match(dataobj)
+        if matchresult is None:
+            return Match(dataobj)
+        newvalue, matchlength = matchresult
+        self._match = newvalue
+        self._matching_mode = False
+        return Match(dataobj, matchlength)
+
+    def _recursive_check_if_dependency_domain_is_matched(self,dependency_domain):
+        deps = list(self.dependencies[dependency_domain].values())
+        if not len(deps):
+            return self._match is not None
+
 
     def __repr__(self):
         args = self.display_args
@@ -319,94 +404,29 @@ class LazyClass(Deepcopiable,metaclass=LazyClassMeta):
 
     def traverse(self):
         yield self
-        for depname,depobj in self.dependencies.items():
+        for depobj in self.all_dependencies.values():
             yield from depobj.traverse()
 
     def replace_all(self, old, new):
-        for depname,dep in self.dependencies.items():
+        for depname,dep in self.all_dependencies.items():
             if dep is old:
                 setattr(self, depname, new)
             else:
                 dep.replace_all(old, new)
 
-    # Certain LazyClass instances represent primitive types, such as UInt or String,
-    # and these are compatible with Data.add() - Data will use the UInt.bitnum attribute
-    # when turning it into bytes, and String uses the encoding parameter to convert
-    # human-readable strings into bytes. Other LazyClass instances, such as Op or Node,
-    # are meant to transparently represent the LazyClass instances that they contain.
-    # These LazyClass instances are still added to Data, but they will lack the necessary
-    # information: a Node that holds a UInt(8,5) will, after .value is called, hold the
-    # value 5, but will not have the bitnum=8 attribute set, so Data will not know how
-    # to add the Node object to itself.
-    # LazyClass implementations are split into these two categories: LazyWrapper (objects
-    # like Node and Op), and DataClass(objects like UInt or String). Both of these
-    # implement the masquerade() interface, which is passed a LazyWrapper object,
-    # recurses down to a DataClass object, and ensures that the appropriate
-    # attributes are set on the LazyWrapper object such that it can successfully
-    # masquerade as the DataClass object at the end of the chain. This also enables
-    # checking of things like, whether all bitnums are the same between operands in a
-    # lazy integer arithmetic operation, or whether the encodings are compatible in a
-    # lazy string operation.
-    def masquerade(self, wrapper=None):
+    def baseclass(self):
         raise NotImplementedError()
 
     def new_value(self):
         raise NotImplementedError()
 
-# In Flipside, LazyClass instances are divided into two categories - DataClass
-# objects or LazyWrapper objects.
+    # Return an integer representing how many bits this object will take to
+    # represent when added to a Data object. If ambiguous, return None.
+    def bitlength(self):
+        raise NotImplementedError()
 
-# LazyWrapper objects hold other LazyClasses, and represent delayed evaluations
-# of their value. For instance, the Node class is implemented as a LazyWrapper
-# subclass, meaning that it holds the lazily-evaluated value of whatever it
-# contains. Since it is lazily evaluated and a per-tree singleton, references
-# to that node by other Nodes, DataClasses, etc. are not invalidated if the
-# content of the Node changes. Similarly, the Op class is a LazyWrapper, so
-# if an add operation is performed on a LazyClass of any sort, an Op is
-# returned such that the delayed value of the contained LazyClass, plus
-# whatever was being added, is represented by the Op object. This allows
-# dependency resolution to take place at a later point, before the final
-# value of the LazyWrapper is evaluated.
-class LazyWrapper(LazyClass):
-    def __init__(self,*args,**kwargs):
-        self.baseclass = None
-        super().__init__(*args,**kwargs)
-
-    # If the user tries to do something like String("A")+UInt(8), then the framework
-    # should raise an error. It would be possible to explicitly prevent adding any
-    # LazyClass objects that do not share the same class, but then it would prevent
-    # the user from doing something like String("A")+RandomAscii(5). The framework
-    # needs a way to identify that both String and RandomAscii are compatible, since
-    # they are both subclasses of Bytes and therefore can be combined, while
-    # recognizing that String and UInt are incompatible since their closest common
-    # parent class is not one that can be added to a Data object.
-    #
-    # The solution I've adopted is to create a LazyWrapper class, which implements
-    # a masquerade() function. When two LazyClass objects are combined using addition
-    # or whatever, the output is an Op object, which is an instance of LazyWrapper.
-    # All of the operands are recursively checked for type compatibility. Base types
-    # are specified using the BaseClass decorator.
-    #
-    # A LazyWrapper is meant to transparently represent the objects it contains.
-    # The main use for this is the Op class, which does an operation between
-    # DataClass objects. This masquerade() function ensures that LazyWrapper does
-    # not contain objects with BaseClasses that do not mix.
-    def masquerade(self,wrapper=None):
-        wrapper = self if wrapper is None else wrapper
-        for depname,dep in self.dependencies.items():
-            if isinstance(dep, DataClass):
-                if self.baseclass is None:
-                    if dep.is_baseclass:
-                        self.baseclass = dep.__class__
-                    else:
-                        for cls in dep.__class__.__mro__:
-                            if cls.is_baseclass:
-                                self.baseclass = cls
-                                break
-                else:
-                    if not isinstance(dep, self.baseclass):
-                        raise Exception("DataClass of type {} does not mix with DataClasses of generic type {}".format(type(dep), self.baseclass))
-            dep.masquerade(wrapper)
+    def is_numeric(self):
+        raise NotImplementedError()
 
     # This match() method is intended to be called when doing regex-style
     # matching based on the symbolic data represented by this LazyWrapper's
@@ -439,8 +459,42 @@ class LazyWrapper(LazyClass):
     # the data ingestion phase of matching needs to be separated from the data validation
     # phase. This exploration will be continued in the comments for the match() unit tests
     # in test_region.py.
-    def match(self,dataobj):
+    def do_match(self,dataobj):
         raise NotImplementedError()
+
+# In Flipside, LazyClass instances are divided into two categories - DataClass
+# objects or LazyWrapper objects.
+
+# LazyWrapper objects hold other LazyClasses, and represent delayed evaluations
+# of their value. For instance, the Node class is implemented as a LazyWrapper
+# subclass, meaning that it holds the lazily-evaluated value of whatever it
+# contains. Since it is lazily evaluated and a per-tree singleton, references
+# to that node by other Nodes, DataClasses, etc. are not invalidated if the
+# content of the Node changes. Similarly, the Op class is a LazyWrapper, so
+# if an add operation is performed on a LazyClass of any sort, an Op is
+# returned such that the delayed value of the contained LazyClass, plus
+# whatever was being added, is represented by the Op object. This allows
+# dependency resolution to take place at a later point, before the final
+# value of the LazyWrapper is evaluated.
+class LazyWrapper(LazyClass):
+
+    # If the user tries to do something like String("A")+UInt(8), then the framework
+    # should raise an error. It would be possible to explicitly prevent adding any
+    # LazyClass objects that do not share the same class, but then it would prevent
+    # the user from doing something like String("A")+RandomAscii(5). The framework
+    # needs a way to identify that both String and RandomAscii are compatible, since
+    # they are both subclasses of Bytes and therefore can be combined, while
+    # recognizing that String and UInt are incompatible since their closest common
+    # parent class is not one that can be added to a Data object.
+    def baseclass(self):
+        for depname,dep in self.all_dependencies.items():
+            if isinstance(dep, DataClass):
+                if self._baseclass is None:
+                    self._baseclass = dep.baseclass()
+                else:
+                    if not isinstance(dep, self._baseclass):
+                        raise DataClassMixingError("DataClass of type {} does not mix with DataClasses of generic type {}".format(type(dep), self.baseclass))
+        return self._baseclass
 
 
 # DataClasses are objects which symbolically represent basic data types such
@@ -452,10 +506,19 @@ class DataClassMeta(LazyClassMeta):
             attrs["is_baseclass"] = False
         return LazyClassMeta.__new__(mcs,name,bases,attrs,**kwargs)
 class DataClass(LazyClass, metaclass=DataClassMeta):
-    def masquerade(self,wrapper=None):
-        return
-    def match(self,dataobj):
-        raise NotImplementedError()
+    def baseclass(self):
+        if self._baseclass is not None:
+            return self._baseclass
+        if self.is_baseclass:
+            self._baseclass = self.__class__
+        else:
+            for cls in self.__class__.__mro__:
+                if hasattr(cls,"is_baseclass") and cls.is_baseclass:
+                    self._baseclass = cls
+                    break
+        if self._baseclass is None:
+            self._baseclass = self.__class__
+        return self._baseclass
 
 # Use this function as a decorator to a DataClass subclass to specify that
 # instances of this class can be logically combined with any instances of
@@ -463,36 +526,93 @@ class DataClass(LazyClass, metaclass=DataClassMeta):
 # chain between this class and the subclass in question has also used the
 # BaseClass decorator.
 def BaseClass(cls):
-    cls.is_baseclass = cls.__mro__[1] is DataClass
+    cls.is_baseclass = True #cls.__mro__[1] is DataClass
     return cls
 
 
-class NotUsed:
-    pass
 class Op(LazyWrapper):
-    target = Parameter()
-    opname = Parameter()
-    arg0 = Parameter(default=NotUsed)
-    arg1 = Parameter(default=NotUsed)
-    # argspec = (
-    #     (
-    #         "target", # The LazyClass to which the operation applies
-    #         "opname"  # The name of the magic method being called
-    #     ),
-    #     (   # this is hacky but should do the trick for magic methods, as no magic methods
-    #         # currently exist that take more than two operands.
-    #         # todo: update this to support Ops that do arbitrary functions, not just magic methods.
-    #         ("arg0",NotUsed),
-    #         ("arg1",NotUsed)
-    #     )
-    # )
+    class _UnusedParameter:
+        pass
+    target = Parameter(value_affects=["length","value"])
+    opname = Parameter(value_affects=["length","value"])
+
+    # this is hacky but should do the trick for magic methods, as no magic methods
+    # currently exist that take more than two operands.
+    arg0 = Parameter(default=_UnusedParameter, value_affects=["length", "value"])
+    arg1 = Parameter(default=_UnusedParameter, value_affects=["length", "value"])
+    arg2 = Parameter(default=_UnusedParameter, value_affects=["length", "value"])
+    arg3 = Parameter(default=_UnusedParameter, value_affects=["length", "value"])
+    arg4 = Parameter(default=_UnusedParameter, value_affects=["length", "value"])
+    arg5 = Parameter(default=_UnusedParameter, value_affects=["length", "value"])
+    arg6 = Parameter(default=_UnusedParameter, value_affects=["length", "value"])
+    arg7 = Parameter(default=_UnusedParameter, value_affects=["length", "value"])
+    arg8 = Parameter(default=_UnusedParameter, value_affects=["length", "value"])
+    arg9 = Parameter(default=_UnusedParameter, value_affects=["length", "value"])
+
+    def __init__(self,*args,**kwargs):
+        super().__init__(*args,**kwargs)
+        self.arg_ct = 0
+        for i in range(10):
+            if getattr(self,"_arg{}".format(i)) is Op._UnusedParameter:
+                break
+            self.arg_ct += 1
+
+    def args(self):
+        return [getattr(self, "arg{}".format(i)) for i in range(self.arg_ct)]
+
+    # def is_terminal(self):
+    #     if self.target.is_terminal():
+    #         for depname,dep in self.all_dependencies.items():
+    #             if not dep.is_terminal():
+    #                 return False
+    #         return True
+    #     return False
 
     def new_value(self):
-        args = list(filter(lambda val:val is not NotUsed,[self.arg0,self.arg1]))
-        ret = getattr(self.target,self.opname)(*args)
-        return ret
+        return getattr(self.target,self.opname)(*self.args())
 
-    #
+    def bitlength(self):
+        # Numeric op targets do not change their bitlengths when operations are
+        # applied to them.
+        if self.is_numeric():
+            if self.opname in ["__hash__","__len__"]:
+                #raise Exception("The output of the {} operation is a number without a bitlength. Please cast to a numeric DataClass first.".format(self.opname))
+                return None
+            return self._target.bitlength()
+
+        # At this point, we are certain that the target of this operation is
+        # non-numeric, that is, stringlike.
+
+        # __add__, __mul__, and __rmul__ are the only three operations that can
+        # change the bitlength of a stringlike DataClass.
+        targetlen = self._target.bitlength()
+        if self.opname == "__add__":
+            if isinstance(self._arg0,LazyClass):
+                return targetlen + self._arg0.bitlength()
+            return targetlen + len(self.arg0)
+        if self.opname in ["__mul__","__rmul__"]:
+            return targetlen * self.arg0
+        # return targetlen
+        #raise Exception("The output of the {} operation on a stringlike DataClass object is not stringlike, so its bitlength is ambiguous.".format(self.opname))
+        return None
+
+    def is_numeric(self):
+        # There is no operation that can be applied to a Python number (aside from
+        # __repr__ or __str__, which are avoided in this framework) to return a
+        # string. So, if the target is numeric, this Op should also behave as if
+        # it were numeric.
+        if self._target.is_numeric():
+            return True
+
+        # At this point, we are certain that the target of this operation is
+        # non-numeric, that is, stringlike.
+
+        # __hash__ and __len__ are the only two magic methods that can be called
+        # on a Python string to return a number.
+        if self.opname in ["__hash__","__len__"]:
+            return True
+        return False
+
     # The following are the cases to consider:
     #    1. A match has already been evaluated for the Op's target
     #       1. The operands are either not LazyClasses or they have been matched already
@@ -502,7 +622,7 @@ class Op(LazyWrapper):
     #       2. The operands are LazyClasses and they are forward-references
     #    2. A match has not yet been evaluated for the Op's target
     #
-    def match(self,dataobj):
+    def do_match(self,dataobj):
         pass
 
     def __repr__(self):
@@ -513,6 +633,13 @@ class Op(LazyWrapper):
         if self.opname in LAZY_METHOD_ORDER_OF_OPERATIONS:
             child = self._arg0
             childrepr = repr(child) if not hasattr(child,"__oprepr__") else child.__oprepr__()
+
+            # TODO: investigate bug where the following:
+            #        If(self["a"]<2,UInt(8,1),UInt(8,2))
+            #    prints as:
+            #        If(Op(Node(/a)[...nodevalue...],__lt__,2),UInt(8,1),UInt(8,2))
+            #    instead of:
+            #        If(Node(/a)<2,UInt(8,1),UInt(8,2))
             if isinstance(child,Op):
                 my_precedence = LAZY_METHOD_ORDER_OF_OPERATIONS[self.opname]["precedence"]
                 if child.opname in LAZY_METHOD_ORDER_OF_OPERATIONS:

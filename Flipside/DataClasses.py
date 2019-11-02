@@ -12,12 +12,18 @@ from Flipside.Syntax import *
 class Number(DataClass):
     _basetype = NotImplemented
 
-    bitnum = Parameter(typing=[int])
+    bitnum = Parameter(typing=[int],value_affects=["length"])
 
-    lower = Parameter(default=None,typing=[int,type(None),MAXVALtype,MINVALtype])
-    upper = Parameter(default=None,typing=[int,type(None),MAXVALtype,MINVALtype])
-    lean = Parameter(default=0.,typing=[int,float])
-    extremophilia = Parameter(default=1.,typing=[int,float])
+    lower = Parameter(default=None,value_affects=["value"],typing=[int,type(None),MAXVALtype,MINVALtype])
+    upper = Parameter(default=None,value_affects=["value"],typing=[int,type(None),MAXVALtype,MINVALtype])
+    lean = Parameter(default=0.,value_affects=["value"],typing=[int,float])
+    extremophilia = Parameter(default=1.,value_affects=["value"],typing=[int,float])
+
+    def bitlength(self):
+        return self.bitnum
+
+    def is_numeric(self):
+        return True
 
     def masquerade(self,wrapper=None):
         if wrapper is None:
@@ -35,9 +41,6 @@ class Number(DataClass):
         else:
             b += abs(self.lean)
         return (a, b)
-
-    def _randint(self, lower, upper):
-        return self._basetype(betavariate(*self._beta_coefficients()) * (upper - lower + 1)) + lower
 
     def validate(self):
         assert self.bitnum >= 0
@@ -70,50 +73,10 @@ class Number(DataClass):
     def validate_bounds(self):
         raise NotImplementedError()
 
-    def match(self, dataobj):
-        # TODO: this call to validate() may introduce unnecessary overhead.
-        self.validate()
-        ret = Match(dataobj)
-        if dataobj.length() < self.bitnum:
-            return ret
-        match_int = int(dataobj[:self.bitnum].to01(),2)
-        if match_int >= self.lower and match_int <= self.upper:
-            ret.length = self.bitnum
-        return ret
-
 @BaseClass
 class IntegerAbstract(Number):
-    pass
-
-# Usage:
-#
-# UInt(N) - random N-bit number
-# UInt(N,V) - Specifically the number V represented in N bits
-# UInt(N,V1,V2) - An N-bit number between V1 and V2
-#
-# Any value of V, V1, or V2 can also be MAXVAL, which will always take the value 2**N-1.
-#
-class UInt(IntegerAbstract):
-    _basetype = int
-
-    def validate_bounds(self):
-        if not (type(self.lower) == type(self.upper) == int):
-            raise Exception("The lower and upper bounds must either be ints, or LazyClass objects that solidify to int values.")
-        if not self.lower <= self.upper:
-            raise Exception("The lower bound must be smaller than the upper bound.")
-        if not self.lower >= 0:
-            raise Exception("The lower bound of a UInt object must be positive. To represent negative numbers, use SInt.")
-        if not 2 ** self.bitnum > self.upper:
-            raise Exception("Unable to reperesent the number {} with {} bits.".format(self.upper,self.bitnum))
-
-    minval = 0
-
-    _maxval = None
-    @property
-    def maxval(self):
-        if self._maxval is None:
-            self._maxval = 2 ** self.bitnum - 1
-        return self._maxval
+    def _randint(self, lower, upper):
+        return self._basetype(betavariate(*self._beta_coefficients()) * (upper - lower + 1)) + lower
 
     def new_value(self):
         self.validate()
@@ -121,7 +84,6 @@ class UInt(IntegerAbstract):
         lower = self.lower
         upper = self.upper
         strict = self.config.INTEGER_STRICTNESS
-
         if strict == 1.0:
             return self._randint(lower,upper)
         percent_in_bounds = (upper-lower+1)/(2**bitnum)
@@ -141,22 +103,101 @@ class UInt(IntegerAbstract):
             return self._randint(upper+1,2**bitnum-1)
         return self._randint(lower,upper)
 
-def Len(thing):
-    return Op(thing,"__len__")
+    def do_match(self, dataobj):
+        # TODO: this call to validate() may introduce unnecessary overhead.
+        self.validate()
+        if dataobj.length() < self.bitnum:
+            return None
+        match_int = int(dataobj[:self.bitnum].to01(),2)
+        if match_int >= self.lower and match_int <= self.upper:
+            return (match_int,self.bitnum)
+        return None
+
+# Usage:
+#
+# UInt(N) - random N-bit number
+# UInt(N,V) - Specifically the number V represented in N bits
+# UInt(N,V1,V2) - An N-bit number between V1 and V2
+#
+# Any value of V, V1, or V2 can also be MAXVAL, which will always take the value 2**N-1.
+#
+class UInt(IntegerAbstract):
+    _basetype = int
+
+    def validate_bounds(self):
+        if not (type(self.lower) == type(self.upper) == int):
+            raise Exception("The lower and upper bounds must either be ints, or LazyClass objects that solidify to int values.")
+        if not self.lower <= self.upper:
+            raise Exception("The lower bound must be smaller than or equal to the upper bound.")
+        if not self.lower >= 0:
+            raise Exception("The lower bound of a UInt object must be positive. To represent negative numbers, use SInt.")
+        if not 2 ** self.bitnum > self.upper:
+            raise Exception("Unable to reperesent the number {} in an unsigned integer with {} bits.".format(self.upper,self.bitnum))
+
+    minval = 0
+
+    _maxval = None
+    @property
+    def maxval(self):
+        if self._maxval is None:
+            self._maxval = 2 ** self.bitnum - 1
+        return self._maxval
+
+# Usage:
+#
+# SInt(N) - random N-bit number
+# SInt(N,V) - Specifically the number V represented in N bits
+# SInt(N,V1,V2) - An N-bit number between V1 and V2
+#
+# Any value of V, V1, or V2 can also be MINVAL or MAXVAL, which will always take the value 2**N-1.
+#
+class SInt(IntegerAbstract):
+    _basetype = int
+
+    def validate_bounds(self):
+        if not (type(self.lower) == type(self.upper) == int):
+            raise Exception("The lower and upper bounds must either be ints, or LazyClass objects that solidify to int values.")
+        if not self.lower <= self.upper:
+            raise Exception("The lower bound must be smaller than or equal to the upper bound.")
+        if not 2 ** (self.bitnum-1) > self.upper:
+            raise Exception("Unable to reperesent the number {} in a signed integer with {} bits.".format(self.upper,self.bitnum))
+        if not -(2 ** (self.bitnum-1)) <= self.lower:
+            raise Exception("Unable to reperesent the number {} in a signed integer with {} bits.".format(self.lower,self.bitnum))
+
+    _minval = None
+    @property
+    def minval(self):
+        if self._minval is None:
+            self._minval = -(2 ** (self.bitnum-1))
+        return self._minval
+
+    _maxval = None
+    @property
+    def maxval(self):
+        if self._maxval is None:
+            self._maxval = 2 ** (self.bitnum-1) - 1
+        return self._maxval
 
 @BaseClass
 class Bytes(DataClass):
-    b = Parameter(typing=[bytes,bytearray])
+    b = Parameter(typing=[bytes,bytearray],value_affects=["length","value"],)
 
-    def match(self,dataobj):
-        ret = Match(dataobj)
+    def do_match(self,dataobj):
         if dataobj.length()//8 < len(self.b):
-            return ret
+            return None
         match = dataobj[:len(self.b)*8]
         match_bytes = match.tobytes()
         if match_bytes == bytes(self.b):
-            ret.length = match.length()
-        return ret
+            return (match_bytes,match.length())
+        return None
+
+    def bitlength(self):
+        if isinstance(self._b,LazyClass):
+            return self._b.length
+        return len(self.b)*8
+
+    def is_numeric(self):
+        return False
 
     def new_value(self):
         if not isinstance(self.b,bytes):
@@ -177,9 +218,9 @@ class Bytes(DataClass):
 
 class String(Bytes,inherit_parameters = False):
 
-    s = Parameter() # type : flexible, can be str, or anything that can be cast to bytes
+    s = Parameter(value_affects=["length","value"],) # type : flexible, can be str, or anything that can be cast to bytes
 
-    input_encoding = Parameter(default="ascii",typing=[str])
+    input_encoding = Parameter(default="ascii",value_affects=["length"],typing=[str])
 
     def new_value(self):
         if self.config.STRING_STRICTNESS == 1.0:
@@ -240,6 +281,11 @@ class String(Bytes,inherit_parameters = False):
 
         self.b = b''.join(b)
         return super().new_value()
+
+    def bitlength(self):
+        if isinstance(self._s,LazyClass):
+            return self._s.length
+        return len(self.s)
 
 class _EscapedString(String):
     def filter_rule(self,charord):
@@ -317,24 +363,25 @@ class UrlEncodedString(_EscapedString):
 class _RandomString(String,inherit_parameters = False):
     charset = NotImplemented
 
-    length = Parameter(typing=[int,STARtype,PLUStype,QMARKtype])
+    num_chars = Parameter(typing=[int,STARtype,PLUStype,QMARKtype],value_affects=["length","value"],)
 
-    def match(self,dataobj):
-        ret = Match(dataobj)
-        if dataobj.length()//8 < self.length:
-            return ret
-        for i in range(self.length):
+    def bitlength(self):
+        return self.num_chars * 8
+
+    def do_match(self,dataobj):
+        if dataobj.length()//8 < self.num_chars:
+            return None
+        for i in range(self.length//8):
             if chr(int(dataobj.get_byte(i),2)) not in self.charset:
                 break
         else:
-            ret.length = self.length*8
-            return ret
-        return ret
+            bitlength = self.num_chars*8
+            return (dataobj[:bitlength].tobytes(),bitlength)
+        return None
 
-    @property
     def new_value(self):
         self.input_encoding = "ascii"
-        length = self.length
+        length = self.num_chars
         length_strictness = self.config.RANDOMSTRING_LENGTH_STRICTNESS
         if length_strictness < 1.0:
             maxlength = self.config.RANDOMSTRING_MAXLENGTH_MULTIPLIER*length
@@ -380,11 +427,24 @@ class RandomUrlChars(_RandomString):
 class Empty(DataClass):
     def new_value(self):
         raise EmptyNodeError()
+    def bitlength(self):
+        raise EmptyNodeError()
 
 class Enum(LazyWrapper):
     choices = Parameter(default=[])
+    weights = Parameter(default=None)
+    _choice = None
+    def choose(self):
+        self._choice = Choose(self.choices, self.weights)
     def new_value(self):
-        return Choose(self.choices)
+        if self._choice is None:
+            self.choose()
+        return self._choice
+    def bitlength(self):
+        if self._choice is None:
+            self.choose()
+        # todo: this will error if the Enum is not between LazyClass objects
+        return self._choice.bitlength
 
 def Maybe(one_in_x):
     if Config.INNOVATION_STRICTNESS == 1.0:
@@ -396,4 +456,57 @@ def RepeatAboutNTimes(n):
         return False
     n *= -(Config.INNOVATION_STRICTNESS-1)
     return bool(int(random()*(n+1)))
+
+# def Len(thing):
+#     return Op(thing,"__len__")
+
+class Len(LazyWrapper):
+    target = Parameter(value_affects=["value"],typing=[LazyClass])
+    def new_value(self):
+        return self._target.length
+
+class Conditional(LazyWrapper):
+    pass
+
+class If(Conditional):
+    condition = Parameter(value_affects=["length","value"],)
+
+    # This should either be DataClass or Region typed. But, I can't specify Region in the
+    # typing schema because I can't import from the DataClass.Region namespace. This should
+    # be addressed by allowing arbitrary functions in the typing schema
+    thenclause = Parameter(value_affects=["length","value"],)
+    elseclause = Parameter(default=None,value_affects=["length","value"],)
+
+    def new_value(self):
+        if self.condition:
+            return self.thenclause
+        else:
+            if self.elseclause is not None:
+                return self.elseclause
+            return b''
+
+    def bitlength(self):
+        if self.condition:
+            return self._thenclause.length
+        if self._elseclause is not None:
+            return self._elseclause.length
+        return 0
+
+# class Switch(DataClass):
+#     input = Parameter(value_affects_length=True)
+#
+#     cases = Parameter()
+
+
+
+
+
+
+
+
+
+
+
+
+
 

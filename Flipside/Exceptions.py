@@ -18,3 +18,6 @@ class FailedNode(Exception):
 
 class DataClassMixingError(Exception):
     pass
+
+class FutureReferenceException(Exception):
+    pass

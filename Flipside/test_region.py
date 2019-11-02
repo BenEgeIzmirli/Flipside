@@ -3,8 +3,10 @@ from Flipside.DataClasses import *
 from Flipside.Region import Region
 from random import randint
 from urllib.parse import urlparse
+from Flipside.Syntax import *
 
 class TestRegion(TestCase):
+
     def test_basic(self):
         class MyRegion(Region):
             def flip(self):
@@ -41,7 +43,7 @@ class TestRegion(TestCase):
         num = int(reg.dataobj.tobytes()[0])
         self.assertEqual(num, int("11100111",2))
 
-    def test_conditionals(self):
+    def test_immediate_conditionals(self):
         class MyRegion(Region):
             def flip(self):
                 self["a"] = UInt(2)
@@ -300,23 +302,116 @@ class TestRegion(TestCase):
         r["b"].merge(B)
         self.assertEqual(r.dataobj.tobytes(),b"\x05\x00\x07\x00\x0b")
 
+    def test_node_removal(self):
+        class MyRegion(Region):
+            def flip(self):
+                self["a"] = UInt(8,1)
+                self["b"] = UInt(8,2)
+        r = MyRegion()
+        r.generate()
+        r["b"].remove()
+        self.assertEqual(r.dataobj.tobytes(),b"\x01")
+
+    def test_conditional_generation(self):
+        class MyRegion(Region):
+            def flip(self):
+                self["a"] = UInt(8,3)
+                self["b"] = UInt(8,4)
+                self["c"] = If(r["a"]<2,String(" Less than 2"),String(" Greater than or equal to 2"))
+
+        r = MyRegion()
+        r.generate()
+        self.assertEqual(r.dataobj.tobytes(),b"\x03\x04 Greater than or equal to 2")
+
+    def test_conditional_generation_with_subregions(self):
+
+        class MyRegion(Region):
+            def flip(self):
+                self["a"] = UInt(8,0,3)
+                self["b"] = If(self["a"]<2,ThenRegion(),ElseRegion())
+        class ThenRegion(Region):
+            def flip(self):
+                self["c"] = If(self["/a"]==0,UInt(8,0xa),UInt(8,0xb))
+        class ElseRegion(Region):
+            def flip(self):
+                self["c"] = UInt(8,0xc)
+
+        # note: it may be necessary to handle Conditional objects differently
+        # in the Region.__setitem__ logic.
+
+        r = MyRegion()
+        r.generate()
+
+        print(r.tree.display())
+        rbytes = r.dataobj.tobytes()
+        print(r.tree.display())
+        if int(rbytes[0]) == 0:
+            self.assertEqual(int(rbytes[1]),0xa)
+        elif int(rbytes[0]) == 1:
+            self.assertEqual(int(rbytes[1]),0xb)
+        else:
+            self.assertEqual(int(rbytes[1]),0xc)
+
+    def test_forward_reference_into_conditional_generation(self):
+        class MyRegion(Region):
+            def flip(self):
+                self["sum"] = self["b/c"]+1
+                self["a"] = UInt(8,0,3)
+                self["b"] = If(self["a"]<2,ThenRegion(),ElseRegion())
+        class ThenRegion(Region):
+            def flip(self):
+                self["c"] = If(self["a"]==0,UInt(8,0xa),UInt(8,0xb))
+        class ElseRegion(Region):
+            def flip(self):
+                self["c"] = UInt(8,0xc)
+
+
+        # The issue in this test case is that the /b node is marked phantom
+        # (as it has children), so assigning a LazyClass to it has undefined behavior.
+
+
+        r = MyRegion()
+        r.generate()
+        print(r.tree.display(show_phantom=True))
+        rbytes = r.dataobj.tobytes()
+        print(r.tree.display(show_phantom=True))
+        print(rbytes)
+        self.assertEqual(int(rbytes[0]),int(rbytes[2])+1)
+
+    ##########################
+    # PARSING TESTS
+    #
+
+    def test_generation_from_parsed_model(self):
+        class MyRegion(Region):
+            def flip(self):
+                self["a"] = UInt(8,0,3)
+                self["b"] = RandomAscii(self["a"])
+
+        r = MyRegion()
+        r.generate()
+        parseresult = r.parse(b"\x02AB")
+        self.assertEqual(parseresult["a"].data,2)
+        self.assertEqual(parseresult["b"].data,b"AB")
+        self.assertEqual(r.dataobj.tobytes(),b"\x02AB")
+
     # This test just confirms that the matching functionality is able to identify
     # matches for the simplest case, non-cross-referenced terminal nodes.
     def test_match_terminal_non_xref(self):
         class MyRegion(Region):
             def flip(self):
                 self["a"] = UInt(8,5)
-                self["b"] = Bytes("\x07")
+                self["b"] = Bytes(b"\x07")
                 self["c"] = RandomAscii(5)
 
         r = MyRegion()
         r.generate()
         match = r.match(b"\x05\x07AAAAA\x69\x69")
-        self.assertIsNotNone(match)
+        self.assertIsNotNone(match.length)
         match = r.match(b"\x03\x07AAAAA\x69\x69")
-        self.assertIsNone(match)
+        self.assertIsNone(match.length)
         match = r.match(b"\x05\x09AAAAA\x69\x69")
-        self.assertIsNone(match)
+        self.assertIsNone(match.length)
 
     # This test checks that, if one node is matched already, and another node
     # as a backward-reference to the first node's value, then the node
@@ -330,7 +425,75 @@ class TestRegion(TestCase):
         r = MyRegion()
         r.generate()
         match = r.match(b"\x03ABCD")
-        self.assertEqual(match["b"],b"ABC")
+        #print(match.length)
+        self.assertEqual(match.matched_dataobj.tobytes(),b"\x03ABC")
+
+    # This test addresses the edge case where a LazyClass is contained in a
+    # lazy parameter in a LazyClass object, but the LazyClass is not a reference
+    # to a different node, but rather just an independent object. That is,
+    # its the value of the lazy parameter will never be matched for, because
+    # it was only instantiated to provide a value to the containing LazyClass.
+    def test_match_terminal_nonintegrated_xref(self):
+        class MyRegion(Region):
+            def flip(self):
+                self["a"] = UInt(8,UInt(8,0x69))
+
+        r = MyRegion()
+        r.generate()
+        parseresult = r.parse(b"\x69")
+        self.assertEqual(parseresult["a"].data,0x69)
+
+
+    def test_match_terminal_forwards_length(self):
+        class MyRegion(Region):
+            def flip(self):
+                self["a"] = UInt(8,Len(self["b"]))
+                self["b"] = UInt(8)
+
+        r = MyRegion()
+        r.generate()
+        parseresult = r.parse(b"\x08\x69")
+        self.assertEqual(parseresult["a"].data,8)
+        self.assertEqual(parseresult["b"].data,0x69)
+
+    # For this test case:
+    #   - Terminal and nonterminal DataClass objects will need to be distinguished
+    #       from one another
+    #   - Matching will need to be split into two parts for terminal data regions:
+    #       the consuming of the data, and the validation of the consumed data
+    #   - Somehow, consuming the data in the "b" node will need to trigger the
+    #       validation callback of the "a" node
+    def test_match_terminal_forwards_xref(self):
+        class MyRegion(Region):
+            def flip(self):
+                self["a"] = UInt(8,self["b"])
+                self["b"] = UInt(8,0,4)
+
+        r = MyRegion()
+        r.generate()
+        match = r.match(b"\x03\x03")
+        self.assertEqual(match.matched_dataobj.tobytes(),b"ABC\x03")
+
+        r = MyRegion()
+        r.generate()
+        match = r.match(b"\x03\x04")
+        self.assertIsNone(match.length)
+
+    def test_match_nonterminal_forwards_xref(self):
+        class MyRegion(Region):
+            def flip(self):
+                self["a"] = RandomAscii(self["b"])
+                self["b"] = UInt(8,0,4)
+
+        r = MyRegion()
+        r.generate()
+        match = r.match(b"ABC\x03")
+        self.assertEqual(match.matched_dataobj.tobytes(),b"ABC\x03")
+
+        r = MyRegion()
+        r.generate()
+        match = r.match(b"AB\x03")
+        self.assertIsNone(match.length)
 
     # This test confirms the following properties of the non-terminal matching
     # functionality:
@@ -339,7 +502,7 @@ class TestRegion(TestCase):
     def test_match_non_terminal_non_xref(self):
         class MyRegion(Region):
             def flip(self):
-                self["a"] = RandomAscii(FS_STAR)
+                self["a"] = RandomAscii(STAR)
 
         r = MyRegion()
         r.generate()
@@ -348,7 +511,7 @@ class TestRegion(TestCase):
 
         class MyRegion(Region):
             def flip(self):
-                self["a"] = RandomAscii(FS_STAR)
+                self["a"] = RandomAscii(STAR)
                 self["b"] = String("AA")
 
         r = MyRegion()
@@ -400,3 +563,21 @@ class TestRegion(TestCase):
     #     self.assertEqual(match["c"],b"A")
     #     self.assertEqual(match["d"],b"\x01")
     #     self.assertEqual(match["e"],b"\x03")
+
+
+    def test_match_conditional(self):
+        class MyRegion(Region):
+            def flip(self):
+                self["a"] = UInt(8,0,3)
+                self["b"] = If(self["a"]<2,ThenRegion(),ElseRegion())
+        class ThenRegion(Region):
+            def flip(self):
+                self["c"] = If(self["a"]==0,UInt(8,0xa),UInt(8,0xb))
+        class ElseRegion(Region):
+            def flip(self):
+                self["c"] = UInt(8,0xc)
+
+        r = MyRegion()
+        r.generate()
+        parseresult = r.parse(b"\x00\x0a")
+        self.assertEqual(parseresult["b/c"].data,0xa)

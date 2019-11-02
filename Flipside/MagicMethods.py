@@ -151,15 +151,24 @@ magic_methods = {
 CONSTRAINING_METHODS = [
     "__bool__",              # if region:
     "__contains__",          # if region in ... :
-    "__eq__",                # if region == ... :
+    # "__eq__",                # if region == ... :
+    # "__ge__",
+    # "__gt__",
+    "__index__",             # for i in range(region):
+    # "__le__",
+    # "__lt__",
+    # "__ne__"
+]
+LAZY_METHODS = [
+    # Moving these over from CONSTRAINING_METHODS to support arguments to Conditional
+    # objects, for instance If(self["a"]<3,UInt(8,1),UInt(8,2))
+    "__eq__",
     "__ge__",
     "__gt__",
-    "__index__",             # for i in range(region):
     "__le__",
     "__lt__",
     "__ne__"
-]
-LAZY_METHODS = [
+
     "__abs__",
     "__add__",
     "__and__",
@@ -294,6 +303,4 @@ IOPS_TO_OPS = {
 }
 
 OPS_TO_IOPS = {v:k for k,v in IOPS_TO_OPS.items()}
-
-
 
