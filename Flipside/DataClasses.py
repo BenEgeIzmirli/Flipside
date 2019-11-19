@@ -465,32 +465,32 @@ class Len(LazyWrapper):
     def new_value(self):
         return self._target.length
 
-class Conditional(LazyWrapper):
-    pass
-
-class If(Conditional):
-    condition = Parameter(value_affects=["length","value"],)
-
-    # This should either be DataClass or Region typed. But, I can't specify Region in the
-    # typing schema because I can't import from the DataClass.Region namespace. This should
-    # be addressed by allowing arbitrary functions in the typing schema
-    thenclause = Parameter(value_affects=["length","value"],)
-    elseclause = Parameter(default=None,value_affects=["length","value"],)
-
-    def new_value(self):
-        if self.condition:
-            return self.thenclause
-        else:
-            if self.elseclause is not None:
-                return self.elseclause
-            return b''
-
-    def bitlength(self):
-        if self.condition:
-            return self._thenclause.length
-        if self._elseclause is not None:
-            return self._elseclause.length
-        return 0
+# class Conditional(LazyWrapper):
+#     pass
+#
+# class If(Conditional):
+#     condition = Parameter(value_affects=["length","value"],)
+#
+#     # This should either be DataClass or Region typed. But, I can't specify Region in the
+#     # typing schema because I can't import from the DataClass.Region namespace. This should
+#     # be addressed by allowing arbitrary functions in the typing schema
+#     thenclause = Parameter(value_affects=["length","value"],)
+#     elseclause = Parameter(default=None,value_affects=["length","value"],)
+#
+#     def new_value(self):
+#         if self.condition:
+#             return self.thenclause
+#         else:
+#             if self.elseclause is not None:
+#                 return self.elseclause
+#             return b''
+#
+#     def bitlength(self):
+#         if self.condition:
+#             return self._thenclause.length
+#         if self._elseclause is not None:
+#             return self._elseclause.length
+#         return 0
 
 # class Switch(DataClass):
 #     input = Parameter(value_affects_length=True)

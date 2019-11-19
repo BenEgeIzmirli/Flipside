@@ -1,20 +1,20 @@
 from Flipside.Traversable import Traversable, Token
 from Flipside.Data import Data
 from Flipside.LazyClass import *
-from Flipside.DataClasses import UInt,Bytes,Conditional
+from Flipside.DataClasses import UInt,Bytes
 from Flipside.MagicMethods import IOPS_TO_OPS
 from Flipside.Config import Config
 from Flipside.Stats import *
+import Flipside.Types as Types
 import logging
-import sys
 import random
 
-class NodeMeta(LazyClassMeta):
-    def __new__(mcs,name,bases,attrs):
+class NodeMeta(LazyClassMeta, globaltype=True):
+    def __new__(mcs,name,bases,attrs,**kwargs):
         for attrname in IOPS_TO_OPS:
             if attrname not in attrs:
                 attrs[attrname] = mcs.do_iop(IOPS_TO_OPS[attrname])
-        return LazyClassMeta.__new__(mcs,name,bases,attrs)
+        return LazyClassMeta.__new__(mcs,name,bases,attrs,**kwargs)
 
     @classmethod
     def do_iop(mcs,funcname):
@@ -27,10 +27,7 @@ class NodeMeta(LazyClassMeta):
             return op
         return lazy_do_iop
 
-class Node(LazyWrapper,metaclass=NodeMeta):
-
-    __is_node_object__ = True
-
+class Node(LazyWrapper, metaclass=NodeMeta, globaltype=True):
     #--------------------
     # Argspec
 
@@ -253,12 +250,12 @@ class Node(LazyWrapper,metaclass=NodeMeta):
         self.parent_region.base = oldbase
 
 
+# todo: investigate whether this subclassing is necessary.
 # By subclassing Bytes instead of LazyClass, we utilize Bytes as a
 # BaseClass, allowing Xref objects to masquerade as Bytes objects
 # and be added to Data objects.
-class Xref(Bytes,inherit_parameters=False):
+class Xref(Bytes, inherit_parameters=False, globaltype=True):
     region = Parameter()
-    __is_xref_object__ = True
 
     def new_value(self):
         self.region.generate()
@@ -271,7 +268,7 @@ class RegionTraversable(Traversable):
     def _getdata(self):
         return self._data
     def _setdata(self,newval):
-        assert newval is None or isinstance(newval,LazyClass)
+        assert newval is None or isinstance(newval, Types.get_global_type("LazyClass"))
         self._data = newval
     data = property(_getdata,_setdata)
 
@@ -285,10 +282,10 @@ class RegionTraversable(Traversable):
             ret.data = self.data.deepcopy()
         return ret
 
-class RegionMeta(type):
-    def __new__(mcs,name,bases,attrs):
+class RegionMeta(Types.FlipsideType, globaltype=True):
+    def __new__(mcs,name,bases,attrs,**kwargs):
         mcs.process_configvars(attrs)
-        return type.__new__(mcs,name,bases,attrs)
+        return Types.FlipsideType.__new__(mcs,name,bases,attrs,**kwargs)
 
     @staticmethod
     def process_configvars(attrs):
@@ -298,15 +295,7 @@ class RegionMeta(type):
                 config[configname] = attrs[configname]
         attrs["config_delta"] = config
 
-class Region(metaclass=RegionMeta):
-    # Because of Python's import system, I can't do isinstance(obj,Region) in
-    # the LazyClass.py file. So, instead of that, I just check for the presence
-    # of this flag instead.
-    __is_region_object__ = True
-
-    # Again, Python's import system sucks so I have to do this to pass the Xref
-    # class definition over to the LazyClass module.
-    __xref_class__ = Xref
+class Region(Types.FlipsideObject, metaclass=RegionMeta, globaltype=True):
 
     traversable_class = RegionTraversable
 
@@ -363,7 +352,7 @@ class Region(metaclass=RegionMeta):
         # If we are trying to incorporate a LazyWrapper object, such as
         # a Node or an Op, there are a few edge cases that need to be
         # accounted for.
-        if isinstance(newvalue,LazyWrapper):
+        if isinstance(newvalue, Types.get_global_type("LazyWrapper")):
             # This covers the case where the user attempts to assign
             # the value of the node to itself, for instance:
             #    self["a"] = self["a"]
@@ -395,13 +384,21 @@ class Region(metaclass=RegionMeta):
         node.data = newvalue
         node.solidified = {"length":False,"value":False}
         if isinstance(newvalue, Region):
+
+            #self.merge(type(ret), ret.flip_args, ret.flip_kwargs)
+
+
+            # todo: UNCOMMENT THIS AND COMMENT THE REST OF THE IF STATEMENT BELOW
+            #       IN ORDER TO SWITCH TO merge()
+            #node.merge(type(newvalue), newvalue.flip_args, newvalue.flip_kwargs)
+
             # todo: replace this logic with a Node.merge() function call
             newvalue.tree = self.tree
             newvalue.base = trav
             newvalue.do_flip()
             if not len(trav.order):
                 trav.phantom = True
-        elif not isinstance(newvalue,LazyClass):
+        elif not isinstance(newvalue, Types.get_global_type("LazyClass")):
             raise Exception("Values must either be a Region object or a LazyClass object.")
         return node
 
@@ -458,6 +455,7 @@ class Region(metaclass=RegionMeta):
         return ret + "({})".format(",".join(list(filter(None,[args,kwargs]))))
 
     def mangle(self):
+        return
         if self.config.TREE_MANGLE_STRICTNESS == 1.0:
             return
         all_nodes = self.tree.traverse(True,True)

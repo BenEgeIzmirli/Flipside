@@ -1,5 +1,5 @@
 from bitarray import bitarray
-from Flipside.LazyClass import LazyClass,LazyWrapper
+import Flipside.Types as Types
 
 # TODO: add encoding option to String class
 
@@ -20,7 +20,7 @@ class Data(bitarray):
         elif isinstance(num, Data):
             # self.__add__(num)
             self.extend(num.to01())
-        elif isinstance(num, LazyClass):
+        elif isinstance(num, Types.get_global_type("LazyClass")):
             val = num.value
             if type(val) == int:
                 newbits = num.length

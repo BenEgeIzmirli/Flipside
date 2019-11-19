@@ -569,10 +569,10 @@ class TestRegion(TestCase):
         class MyRegion(Region):
             def flip(self):
                 self["a"] = UInt(8,0,3)
-                self["b"] = If(self["a"]<2,ThenRegion(),ElseRegion())
+                self["b"] = ThenRegion() if self["a"]<2 else ElseRegion()
         class ThenRegion(Region):
             def flip(self):
-                self["c"] = If(self["a"]==0,UInt(8,0xa),UInt(8,0xb))
+                self["c"] = UInt(8,0xa) if self["a"]==0 else UInt(8,0xb)
         class ElseRegion(Region):
             def flip(self):
                 self["c"] = UInt(8,0xc)

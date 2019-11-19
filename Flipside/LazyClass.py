@@ -1,62 +1,11 @@
+import Flipside.Types as Types
 from Flipside.Exceptions import *
 from Flipside.MagicMethods import *
 from Flipside.Config import Config
-from Flipside.Interfaces import Deepcopiable
+from Flipside.Parameter import *
 from collections import OrderedDict
 
-class _NoDefault:
-    pass
-
-class Parameter:
-    def __init__(self,
-                 default=_NoDefault,
-                 value_affects=[],
-                 typing=None):
-        self.is_kwarg = default is not _NoDefault
-        self.default = default
-        self.value_affects = value_affects
-        self.typing = typing
-        if typing and self.is_kwarg:
-            if not self.typecheck(default):
-                raise Exception("Provided default value with type {} conflicts with typing schema of {}".format(
-                    type(default), typing
-                ))
-
-    def typecheck(self,obj):
-        # If we have a LazyClass instance, its type is still indeterminate, so we pass the typecheck.
-        # If its resolved type is incompatible with the typing schema, this will be caught when its
-        # value is accessed, through the lazy getter or setter for the attribute.
-        if isinstance(obj,LazyClass):
-            return True
-        if not self.typing:
-            return True
-        return type(obj) in self.typing
-
-class UnspecifiedPositionalParameter(Parameter):
-    pass
-
-class Argspec(OrderedDict,Deepcopiable):
-
-    @property
-    def args(self):
-        ret = OrderedDict()
-        for argname,param in self.items():
-            if not param.is_kwarg:
-                ret[argname] = param
-        return ret
-
-    @property
-    def kwargs(self):
-        ret = OrderedDict()
-        for argname,param in self.items():
-            if param.is_kwarg:
-                ret[argname] = param
-        return ret
-
-    def deepcopy(self):
-        return Argspec(self.items())
-
-class LazyClassMeta(type):
+class LazyClassMeta(Types.FlipsideType, globaltype=True):
 
     # This makes it so that the "params" parameter of the parent class
     # is propagated in the "attrs" parameter of the metaclasses, unless
@@ -130,7 +79,7 @@ class LazyClassMeta(type):
 
         def getter(self):
             ret = getattr(self, _attrname)
-            if isinstance(ret, LazyClass):
+            if isinstance(ret, Types.get_global_type("LazyClass")):
                 # if self._matching_mode:
                 #     # at this point, ret is guaranteed to be a LazyClass, and since we are in matching mode,
                 #     # we need to return the object's _match attribute instead of its value attribute.
@@ -181,17 +130,17 @@ class LazyClassMeta(type):
             # users should be able to pass Region objects to DataClass objects.
             # As a result, we want to wrap all Region objects passed to DataClass
             # objects with the Xref class.
-            if isinstance(self,DataClass):
+            if isinstance(self, Types.get_global_type("DataClass")):
                 # To avoid infinite recursion, we don't want to do this cast if
                 # we are in an Xref object.
-                if not hasattr(self,"__is_xref_object__"):
+                if not isinstance(self, Types.get_global_type("Xref")):
                     # Region objects will only be passed as an argument to a DataClass
                     # instance if it is initialized anonymously, without being integrated
                     # into a greater tree using __setitem__. Therefore, we use an Xref
                     # object, to integrate the data from a separate tree into this tree.
-                    if hasattr(newval,"__is_region_object__"): #if isinstance(newval,Region):
+                    if isinstance(newval, Types.get_global_type("Region")):
                         newval = newval.__xref_class__(newval) #Xref(newval)
-            if isinstance(newval, LazyClass):
+            if isinstance(newval, Types.get_global_type("LazyClass")):
                 for va in self.argspec[attrname].value_affects:
                     self.dependencies[va][attrname] = newval
                     self.all_dependencies[attrname] = newval
@@ -219,7 +168,7 @@ class LazyClassMeta(type):
         for attrname in CONSTRAINING_METHODS:
             if attrname not in attrs:
                 attrs[attrname] = mcs.do_constraining_operation(attrname)
-        return super().__new__(mcs, name, bases, attrs)
+        return super().__new__(mcs, name, bases, attrs,**kwargs)
 
     @classmethod
     def consume_parameters(mcs, attrs):
@@ -227,7 +176,7 @@ class LazyClassMeta(type):
 
         remove = []
         for attrname,attr in attrs.items():
-            if not isinstance(attr,Parameter):
+            if not isinstance(attr, Types.get_global_type("Parameter")):
                 continue
             argspec[attrname] = attr
             remove.append(attrname)
@@ -247,13 +196,14 @@ class LazyClassMeta(type):
     @classmethod
     def do_constraining_operation(mcs, funcname):
         def do_now(self, *args):
-            args = [arg.value if isinstance(arg, LazyClass) else arg for arg in args]
+            args = [arg.value if isinstance(arg, Types.get_global_type("LazyClass")) else arg for arg in args]
             return getattr(self.value, funcname)(*args)
 
         return do_now
 
 
-class LazyClass(Deepcopiable,metaclass=LazyClassMeta):
+class LazyClass(Types.Deepcopiable, metaclass=LazyClassMeta, globaltype=True):
+
     def __new__(cls,*args,**kwargs):
         return object.__new__(cls)
 
@@ -323,8 +273,8 @@ class LazyClass(Deepcopiable,metaclass=LazyClassMeta):
     def deepcopy(self):
         args = [getattr(self, "_"+argname) for argname in self.argspec.args]
         kwargs = [(argname,getattr(self, "_"+argname)) for argname,v in self.argspec.kwargs.items()]
-        args = [arg.deepcopy() if isinstance(arg,Deepcopiable) else arg for arg in args]
-        kwargs = {name:(v.deepcopy() if isinstance(v,Deepcopiable) else v) for name,v in kwargs}
+        args = [arg.deepcopy() if isinstance(arg, Types.get_global_type("Deepcopiable")) else arg for arg in args]
+        kwargs = {name:(v.deepcopy() if isinstance(v, Types.get_global_type("Deepcopiable")) else v) for name, v in kwargs}
         return self.__class__(*args,**kwargs)
 
     def _getvalue(self):
@@ -476,7 +426,7 @@ class LazyClass(Deepcopiable,metaclass=LazyClassMeta):
 # whatever was being added, is represented by the Op object. This allows
 # dependency resolution to take place at a later point, before the final
 # value of the LazyWrapper is evaluated.
-class LazyWrapper(LazyClass):
+class LazyWrapper(LazyClass, globaltype=True):
 
     # If the user tries to do something like String("A")+UInt(8), then the framework
     # should raise an error. It would be possible to explicitly prevent adding any
@@ -488,7 +438,7 @@ class LazyWrapper(LazyClass):
     # parent class is not one that can be added to a Data object.
     def baseclass(self):
         for depname,dep in self.all_dependencies.items():
-            if isinstance(dep, DataClass):
+            if isinstance(dep, Types.get_global_type("DataClass")):
                 if self._baseclass is None:
                     self._baseclass = dep.baseclass()
                 else:
@@ -500,12 +450,13 @@ class LazyWrapper(LazyClass):
 # DataClasses are objects which symbolically represent basic data types such
 # as integers or strings, representing a mapping between their symbolic value
 # and their bitwise representation when they are added to a Data object.
-class DataClassMeta(LazyClassMeta):
+class DataClassMeta(LazyClassMeta, globaltype=True):
     def __new__(mcs,name,bases,attrs,**kwargs):
         if len(bases) and hasattr(bases[0],"is_baseclass"):
             attrs["is_baseclass"] = False
         return LazyClassMeta.__new__(mcs,name,bases,attrs,**kwargs)
-class DataClass(LazyClass, metaclass=DataClassMeta):
+
+class DataClass(LazyClass, metaclass=DataClassMeta, globaltype=True):
     def baseclass(self):
         if self._baseclass is not None:
             return self._baseclass
@@ -525,12 +476,13 @@ class DataClass(LazyClass, metaclass=DataClassMeta):
 # its subclasses, provided that no intermediate class on the inheritance
 # chain between this class and the subclass in question has also used the
 # BaseClass decorator.
+# todo: replace this with a argument passed to the class constructor
 def BaseClass(cls):
     cls.is_baseclass = True #cls.__mro__[1] is DataClass
     return cls
 
 
-class Op(LazyWrapper):
+class Op(LazyWrapper, globaltype=True):
     class _UnusedParameter:
         pass
     target = Parameter(value_affects=["length","value"])
@@ -587,7 +539,7 @@ class Op(LazyWrapper):
         # change the bitlength of a stringlike DataClass.
         targetlen = self._target.bitlength()
         if self.opname == "__add__":
-            if isinstance(self._arg0,LazyClass):
+            if isinstance(self._arg0, Types.get_global_type("LazyClass")):
                 return targetlen + self._arg0.bitlength()
             return targetlen + len(self.arg0)
         if self.opname in ["__mul__","__rmul__"]:
