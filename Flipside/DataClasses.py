@@ -1,23 +1,39 @@
 from Flipside.LazyClass import *
 from Flipside.Exceptions import EmptyNodeError
 from random import betavariate
-from Flipside.Config import Config
+#from Flipside.Config import Config
 from Flipside.UnicodeSubstitutions import *
 from Flipside.Stats import *
 from Flipside.Syntax import *
 
 # TODO: make Number documentation with visuals for strict, lean, etc (also tests)
-# TODO: investigate whether custom BaseClass implementation can be replaced with ABC module
-@BaseClass
-class Number(DataClass):
+class Number(DataClass, baseclass=True):
     _basetype = NotImplemented
 
-    bitnum = Parameter(typing=[int],value_affects=["length"])
-
-    lower = Parameter(default=None,value_affects=["value"],typing=[int,type(None),MAXVALtype,MINVALtype])
-    upper = Parameter(default=None,value_affects=["value"],typing=[int,type(None),MAXVALtype,MINVALtype])
-    lean = Parameter(default=0.,value_affects=["value"],typing=[int,float])
-    extremophilia = Parameter(default=1.,value_affects=["value"],typing=[int,float])
+    bitnum = Parameter(
+        typing=[int],
+        value_affects=["length"]
+    )
+    lower = Parameter(
+        default=None,
+        value_affects=["value"],
+        typing=[int,type(None),MAXVALtype,MINVALtype]
+    )
+    upper = Parameter(
+        default=None,
+        value_affects=["value"],
+        typing=[int,type(None),MAXVALtype,MINVALtype]
+    )
+    NUMBER_LEAN = ConfigParameter(
+        default=0.,
+        value_affects=["value"],
+        typing=[int,float]
+    )
+    NUMBER_EXTREMOPHILIA = ConfigParameter(
+        default=1.,
+        value_affects=["value"],
+        typing=[int,float]
+    )
 
     def bitlength(self):
         return self.bitnum
@@ -25,21 +41,12 @@ class Number(DataClass):
     def is_numeric(self):
         return True
 
-    def masquerade(self,wrapper=None):
-        if wrapper is None:
-            return
-        if not hasattr(wrapper,"bitnum"):
-            wrapper.bitnum = self.bitnum
-        else:
-            if self.bitnum > wrapper.bitnum:
-                wrapper.bitnum = self.bitnum
-
     def _beta_coefficients(self):
-        a = b = 1. - np.arctan(self.extremophilia) / (np.pi / 2)
-        if self.lean > 0:
-            a += abs(self.lean)
+        a = b = 1. - np.arctan(self.NUMBER_EXTREMOPHILIA) / (np.pi / 2)
+        if self.NUMBER_LEAN > 0:
+            a += abs(self.NUMBER_LEAN)
         else:
-            b += abs(self.lean)
+            b += abs(self.NUMBER_LEAN)
         return (a, b)
 
     def validate(self):
@@ -73,8 +80,10 @@ class Number(DataClass):
     def validate_bounds(self):
         raise NotImplementedError()
 
-@BaseClass
-class IntegerAbstract(Number):
+class IntegerAbstract(Number, baseclass=True):
+
+    INTEGER_STRICTNESS = StrictnessConfigParameter()
+
     def _randint(self, lower, upper):
         return self._basetype(betavariate(*self._beta_coefficients()) * (upper - lower + 1)) + lower
 
@@ -83,7 +92,7 @@ class IntegerAbstract(Number):
         bitnum = self.bitnum
         lower = self.lower
         upper = self.upper
-        strict = self.config.INTEGER_STRICTNESS
+        strict = self.INTEGER_STRICTNESS
         if strict == 1.0:
             return self._randint(lower,upper)
         percent_in_bounds = (upper-lower+1)/(2**bitnum)
@@ -121,7 +130,7 @@ class IntegerAbstract(Number):
 #
 # Any value of V, V1, or V2 can also be MAXVAL, which will always take the value 2**N-1.
 #
-class UInt(IntegerAbstract):
+class UInt(IntegerAbstract, evaluate=True):
     _basetype = int
 
     def validate_bounds(self):
@@ -151,7 +160,7 @@ class UInt(IntegerAbstract):
 #
 # Any value of V, V1, or V2 can also be MINVAL or MAXVAL, which will always take the value 2**N-1.
 #
-class SInt(IntegerAbstract):
+class SInt(IntegerAbstract, evaluate=True):
     _basetype = int
 
     def validate_bounds(self):
@@ -178,9 +187,17 @@ class SInt(IntegerAbstract):
             self._maxval = 2 ** (self.bitnum-1) - 1
         return self._maxval
 
-@BaseClass
-class Bytes(DataClass):
-    b = Parameter(typing=[bytes,bytearray],value_affects=["length","value"],)
+class Bytes(DataClass, baseclass=True, evaluate=True):
+    b = Parameter(
+        typing=[bytes,bytearray],
+        value_affects=["length","value"]
+    )
+    BYTES_STRICTNESS = StrictnessConfigParameter()
+    BYTES_OPERATIONS = MangleControllerConfigParameter(
+        default = {
+            "modify_randomly" : 1.0
+        }
+    )
 
     def do_match(self,dataobj):
         if dataobj.length()//8 < len(self.b):
@@ -200,87 +217,153 @@ class Bytes(DataClass):
         return False
 
     def new_value(self):
-        if not isinstance(self.b,bytes):
-            if not isinstance(self.b,bytearray):
-                raise Exception("Bytes object requires either a bytes or a bytearray object.")
-            self.b = bytes(self.b)
-
-        if self.config.BYTES_STRICTNESS == 1.0:
+        if self.BYTES_STRICTNESS == 1.0:
             return self.b
+        return self.b
+
+    @MangleHandler("BYTES_OPERATIONS")
+    def modify_randomly(self):
         b = bytearray(self.b)
-        # indices = np.arange(len(b))
-        # np.random.shuffle(indices)
-        # newvals = np.random.randint(0,256,int(len(b)*(-(self.config.BYTES_STRICTNESS-1))/2))
-        # for i in range(len(newvals)):
-        for index in ModificationIndices(len(b),self.config.BYTES_STRICTNESS):
+        for index in ModificationIndices(len(b),self.BYTES_STRICTNESS):
             b[index] = np.random.randint(0,256)
-        return bytes(b)
+        self.b = bytes(b)
+        return self.b
 
-class String(Bytes,inherit_parameters = False):
+class String(Bytes, inherit_parameters=False, evaluate=True):
 
-    s = Parameter(value_affects=["length","value"],) # type : flexible, can be str, or anything that can be cast to bytes
+    s = Parameter(
+        value_affects=["length","value"],
+        validation_callback=lambda s: str(s) is not None
+    )
 
-    input_encoding = Parameter(default="ascii",value_affects=["length"],typing=[str])
+    STRING_STRICTNESS = StrictnessConfigParameter()
+
+    STRING_INPUT_ENCODING = ConfigParameter(
+        default="ascii",
+        value_affects=["length","value"],
+        typing=[str]
+        # todo: add a validation callback for all acceptable input encodings
+    )
+
+    STRING_OUTPUT_ENCODING = ConfigParameter(
+        default="utf-8",
+        value_affects=["length","value"],
+        typing=[str]
+        # todo: add a validation callback for all acceptable input encodings
+    )
+
+    STRING_OPERATIONS = MangleControllerConfigParameter(
+        default = {
+            "swap_unicode_confusables" : 1.0,
+            "insert_zerowidth_unicode" : 1.0,
+            "insert_json_escape_chars" : 1.0,
+            "remove_randomly" : 1.0,
+            "urlencode_randomly" : 1.0
+            # "insert_invalid_unicode" : 1.0 # todo
+        }
+    )
+
+    UNICODE_ENCODING_STYLE = MangleControllerConfigParameter(
+        default = {
+            None : 1.0,       # Encode code point into output encoding
+            "U+{}{}" : 1.0,   # JavaScript
+            "\\u{}{}" : 1.0,  # Python
+            "%u{}%u{}" : 1.0, # URL (deprecated)
+            "%u{}{}" : 1.0    # IIS
+        }
+    )
+
+    STRING_JSON_ESCAPE_CHARS = ConfigParameter(
+        default = [
+            "\\b", "\\f", "\\n", "\\r", "\\t", "\\\"", "\\\\"
+        ],
+        value_affects=["length","value"],
+        typing=[list,dict]
+    )
+
+    # todo: cache this result for optimization
+    def convert_to_bytes(self):
+        if isinstance(self.s,str):
+            b = self.s.encode(self.STRING_OUTPUT_ENCODING)
+        else:
+            b = bytes(self.s)
+        return b
+
+    def _get_bytelist_and_mod_indices(self):
+        b = [bytes(c, self.STRING_INPUT_ENCODING) for c in self.s]
+        indices = ModificationIndices(len(b), self.STRING_STRICTNESS)
+        return (b,indices)
+
+    # todo: add a validation step to LazyClass that ensures that, even if inherit_parameters=False,
+    #       the user cannot define Parameters with names that conflict with any of the base classes
+    def typecast_to_super(self):
+        self.b = self.convert_to_bytes()
+
+    @MangleHandler("STRING_OPERATIONS")
+    def swap_unicode_confusables(self):
+        s = self.s
+        b, indices = self._get_bytelist_and_mod_indices()
+        for i, index in enumerate(indices):
+            cp = ord(s[index])
+            if cp < 128:
+                asc = cp
+            else:
+                uni = "\\u{:0>4}".format(cp)
+                if uni not in UNICODE_TO_ASCII:
+                    continue
+                asc = np.random.choice(list(UNICODE_TO_ASCII[uni]))
+            if asc not in ASCII_TO_UNICODE:
+                continue
+            code_point = np.random.choice(list(ASCII_TO_UNICODE[asc]))
+            fmt = Choose(self.UNICODE_ENCODING_STYLE)
+            if fmt is None:
+                cp = code_point.encode('utf-8').decode('unicode_escape')
+            else:
+                cp = fmt.format(code_point[2:4], code_point[4:6])
+            b[index] = bytes(cp, self.STRING_OUTPUT_ENCODING)
+        return b"".join(b)
+
+    @MangleHandler("STRING_OPERATIONS")
+    def insert_zerowidth_unicode(self):
+        b, indices = self._get_bytelist_and_mod_indices()
+        for i, index in enumerate(indices):
+            # index = np.random.choice(np.arange(len(b)))
+            code_point = "\\u{}".format(np.random.choice(ZERO_WIDTH))
+            fmt = Choose(self.UNICODE_ENCODING_STYLE)
+            if fmt is None:
+                cp = code_point.encode('utf-8').decode('unicode_escape')
+            else:
+                cp = fmt.format(code_point[2:4], code_point[4:6])
+            b.insert(index, bytes(cp, self.STRING_OUTPUT_ENCODING))
+        return b"".join(b)
+
+    @MangleHandler("STRING_OPERATIONS")
+    def insert_json_escape_chars(self):
+        b, indices = self._get_bytelist_and_mod_indices()
+        for i, index in enumerate(indices):
+            json_escape_char = Choose(self.STRING_JSON_ESCAPE_CHARS)
+            b.insert(index,bytes(json_escape_char,self.STRING_OUTPUT_ENCODING))
+        return b"".join(b)
+
+    @MangleHandler("STRING_OPERATIONS")
+    def urlencode_randomly(self):
+        b, indices = self._get_bytelist_and_mod_indices()
+        for i, index in enumerate(indices):
+            byteint = ord(b[index])
+            byte = "{:0>4}".format(hex(byteint)[2:])
+            if byteint > 127:
+                encoding = Choose(self.UNICODE_ENCODING_STYLE)
+                if encoding is None:
+                    encoding = "%u{}{}"
+                urlencoded = encoding.format(byte[:2],byte[2:])
+            else:
+                urlencoded = "%{}".format(byte[2:])
+            b[index] = bytes(urlencoded,self.STRING_INPUT_ENCODING)
+        return b"".join(b)
+
 
     def new_value(self):
-        if self.config.STRING_STRICTNESS == 1.0:
-            if isinstance(self.s,str):
-                self.b = self.s.encode(self.config.STRING_OUTPUT_ENCODING)
-            else:
-                self.b = bytes(self.s)
-            return super().new_value()
-        s = self.s if isinstance(self.s,str) else self.s.decode(self.input_encoding)
-        b = [bytes(c,self.input_encoding) for c in s]
-        indices = ModificationIndices(len(b),self.config.STRING_STRICTNESS)
-        for i in range(len(indices)):
-            op = self.config.STRING_OPERATIONS
-            index = indices[i]
-            if op == "swap_unicode_confusables":
-                cp = ord(s[index])
-                if cp < 128:
-                    asc = cp
-                else:
-                    uni = "\\u{:0>4}".format(cp)
-                    if uni not in UNICODE_TO_ASCII:
-                        continue
-                    asc = np.random.choice(list(UNICODE_TO_ASCII[uni]))
-                if asc not in ASCII_TO_UNICODE:
-                    continue
-                code_point = np.random.choice(list(ASCII_TO_UNICODE[asc]))
-                fmt = self.config.UNICODE_ENCODING_STYLE
-                if fmt is None:
-                    cp = code_point.encode('utf-8').decode('unicode_escape')
-                else:
-                    cp = fmt.format(code_point[2:4], code_point[4:6])
-                b[index] = bytes(cp,self.config.STRING_OUTPUT_ENCODING)
-            elif op == "insert_zerowidth_unicode":
-                #index = np.random.choice(np.arange(len(b)))
-                code_point = "\\u{}".format(np.random.choice(ZERO_WIDTH))
-                fmt = self.config.UNICODE_ENCODING_STYLE
-                if fmt is None:
-                    cp = code_point.encode('utf-8').decode('unicode_escape')
-                else:
-                    cp = fmt.format(code_point[2:4],code_point[4:6])
-                b.insert(index,bytes(cp,self.config.STRING_OUTPUT_ENCODING))
-            elif op == "insert_json_escape_chars":
-                #index = np.random.choice(np.arange(len(b)))
-                json_escape_char = self.config.STRING_JSON_ESCAPE_CHARS
-                b.insert(index,bytes(json_escape_char,self.config.STRING_OUTPUT_ENCODING))
-            elif op == "urlencode_randomly":
-                byteint = ord(b[index])
-                byte = "{:0>4}".format(hex(byteint)[2:])
-                if byteint > 127:
-                    encoding = self.config.UNICODE_ENCODING_STYLE
-                    if encoding is None:
-                        encoding = "%u{}{}"
-                    urlencoded = encoding.format(byte[:2],byte[2:])
-                else:
-                    urlencoded = "%{}".format(byte[2:])
-                b[index] = bytes(urlencoded,self.input_encoding)
-
-
-        self.b = b''.join(b)
-        return super().new_value()
+        return self.convert_to_bytes()
 
     def bitlength(self):
         if isinstance(self._s,LazyClass):
@@ -288,13 +371,34 @@ class String(Bytes,inherit_parameters = False):
         return len(self.s)
 
 class _EscapedString(String):
-    def filter_rule(self,charord):
-        raise NotImplemented
-    def escape(self,charord):
-        raise NotImplemented
-    def new_value(self):
-        original = super().new_value()
 
+    ESCAPEDSTRING_STRICTNESS = StrictnessConfigParameter()
+
+    _ESCAPE_CONTROLLER = MangleControllerConfigParameter(default={"escape_characters":1.0})
+
+    # Given a character (as a str object), return True if this is a character that should
+    # be escaped according to the escaping ruleset. Otherwise return False.
+    def filter_rule(self,char):
+        raise NotImplemented
+
+    # given a character (as a str object), return the escaped version of this character
+    # (as a str object).
+    def escape(self,char):
+        raise NotImplemented
+
+    def typecast_to_super(self):
+        return
+
+    def new_value(self):
+        return self.convert_to_bytes()
+
+    @MangleHandler("_ESCAPE_CONTROLLER")
+    def escape_characters(self):
+        original = self.s
+
+        # enumerate all indices into the original string that need to be escaped, versus
+        # those that should not be escaped. For instance, if we are doing JSON escaping,
+        # the \ character should be escaped to be \\.
         valid_escape_indices = []
         invalid_escape_indices = []
         for i,c in enumerate(original):
@@ -303,72 +407,149 @@ class _EscapedString(String):
             else:
                 invalid_escape_indices.append(i)
 
+        # Choose which indices to escape. We pass in the negative of the ESCAPEDSTRING_
+        # STRICTNESS, because if the strictness is 1, we want to escape all of the
+        # valid-indexed characters, while if it's -1, we want to escape only the invalid
+        # (should-not-be-escaped) characters.
         shuffled_valid_indices = [
             valid_escape_indices[index] for index in ModificationIndices(
                 len(valid_escape_indices),
-                -self.config.ESCAPEDSTRING_STRICTNESS
+                -self.ESCAPEDSTRING_STRICTNESS
             )
         ]
+
+        # Similarly, we pass the positive value of the ESCAPEDSTRING_STRICTNESS here
+        # because we want to escape none of the invalid (should-not-be-escaped) characters
+        # if the strictness is 1, and escape all of them if the strictness is -1.
         shuffled_invalid_indices = [
             invalid_escape_indices[index] for index in ModificationIndices(
                 len(invalid_escape_indices),
-                self.config.ESCAPEDSTRING_STRICTNESS
+                self.ESCAPEDSTRING_STRICTNESS
             )
         ]
 
-        ret = []
-        all_escape_indices = set(shuffled_valid_indices+shuffled_invalid_indices)
-        for index in range(len(original)):
-            if index in all_escape_indices:
-                ret.append(self.escape(original[index]))
-            else:
-                ret.append(bytes(chr(original[index]),self.config.STRING_OUTPUT_ENCODING))
-        self.s = b''.join(ret)
-        return super().new_value()
+        ret = list(original)
+        all_escape_indices = set(shuffled_valid_indices + shuffled_invalid_indices)
+        for index in all_escape_indices:
+            ret[index] = self.escape(ret[index])
+        return "".join(ret).encode(self.STRING_OUTPUT_ENCODING)
 
-class JsonEncodedString(_EscapedString):
+class JsonEncodedString(_EscapedString, evaluate=True):
+    # todo: go through the JSON spec and enumerate this more thoroughly, including
+    #       what to do with e.g. the null byte or invalid Unicode characters
     escaped_chars = {
-        0x22 : b"\\\"",
-        0x5c : b"\\\\",
-        0x2f : b"\\/",
-        0x08 : b"\\b",
-        0x0c : b"\\f",
-        0x0a : b"\\n",
-        0x0d : b"\\r",
-        0x09 : b"\\t"
+        "\"" : "\\\"",
+        "\\" : "\\\\",
+        "/" : "\\/",
+        "\b" : "\\b",
+        "\f" : "\\f",
+        "\n" : "\\n",
+        "\r" : "\\r",
+        "\t" : "\\t"
     }
-    def filter_rule(self,charord):
-        return charord in self.escaped_chars
 
-    def escape(self,charord):
-        if charord in self.escaped_chars:
-            return self.escaped_chars[charord]
-        return bytes(charord,self.config.STRING_OUTPUT_ENCODING)
+    def filter_rule(self,char):
+        return char in self.escaped_chars
+
+    def escape(self,char):
+        if char in self.escaped_chars:
+            return self.escaped_chars[char]
+        return "\\{}".format(char)
+
+    def do_match(self,dataobj):
+        datastr = dataobj.tobytes().decode(self.STRING_INPUT_ENCODING)
+        i = 0
+        while i < len(datastr):
+            c = datastr[i]
+            if c == "\x00":
+                break
+            if c == "\\":
+                if datastr[i:i+2] not in self.escaped_chars.values():
+                    break
+                i += 1
+            elif c in self.escaped_chars:
+                break
+            i += 1
+
+        if i > len(datastr): # the string ended with a "\\" character
+            i = len(datastr)-1
+        retlen = len(datastr[:i].encode(self.STRING_INPUT_ENCODING))
+        return (dataobj[:len(retlen)],len(retlen))
+
 
 # https://tools.ietf.org/html/rfc3986#page-12
-class UrlEncodedString(_EscapedString):
-    nums = {ord(c) for c in "0123456789"}
-    uppers = {c for c in range(0x41,0x5b)}
-    lowers = {c for c in range(0x61,0x7b)}
-    unreserved = nums | uppers | lowers | {ord('-'),ord('.'),ord('_'),ord('~')}
+class UrlEncodedString(_EscapedString, evaluate=True):
+    nums = set("0123456789")
+    uppers = set("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+    lowers = set("abcdefghijklmnopqrstuvwxyz")
+    unreserved = nums | uppers | lowers | {'-','.','_','~'}
 
-    def filter_rule(self,charord):
-        return charord not in self.unreserved
-    def escape(self,charord):
-        charhex = "{:0>4}".format(hex(charord)[2:])
-        if charord<128:
-            return bytes("%{}".format(charhex[2:]),'ascii')
-        return bytes("%{}%{}".format(charhex[:2],charhex[2:]),'ascii')
+    URLENCODING_CHARACTER_SET = ConfigParameter(
+        default = "utf-8",
+        value_affects = ["length","value"],
+        typing = [str]
+        # todo: incorporate validity callback that ensures that the specified encoding is valid
+    )
 
-class _RandomString(String,inherit_parameters = False):
+    def filter_rule(self,char):
+        return char not in self.unreserved
+
+    def escape(self,char):
+        charbytes = char.encode(self.URLENCODING_CHARACTER_SET)
+        charhex = ["{:0>2}".format(hex(b)[2:]) for b in charbytes]
+        return "".join(["%{}".format(ch) for ch in charhex])
+
+    def do_match(self,dataobj):
+        datastr = dataobj.tobytes().decode(self.STRING_INPUT_ENCODING)
+        i = 0
+        while i < len(datastr):
+            c = datastr[i]
+            if c == "\x00":
+                break
+            if c == "%":
+                try:
+                    int(datastr[i+1:i+3],16)
+                except:
+                    break
+                i += 2
+            elif c in self.unreserved:
+                break
+            i += 1
+
+        if i > len(datastr): # the string ended with a "%" character without two characters after it
+            i -= 3
+        if i < 0:
+            i = 0
+        retlen = len(datastr[:i].encode(self.STRING_INPUT_ENCODING))
+        return (dataobj[:len(retlen)],len(retlen))
+
+
+class _RandomString(String, inherit_parameters=False):
     charset = NotImplemented
 
-    num_chars = Parameter(typing=[int,STARtype,PLUStype,QMARKtype],value_affects=["length","value"],)
+    num_chars = Parameter(
+        typing=[int,STARtype,PLUStype,QMARKtype],
+        value_affects=["length","value"]
+    )
+
+    RANDOMSTRING_LENGTH_STRICTNESS = StrictnessConfigParameter()
+
+    RANDOMSTRING_MAXLENGTH_MULTIPLIER = ConfigParameter(
+        default = 2,
+        value_affects = ["length","value"],
+        typing = [int,float],
+        validation_callback = lambda multiplier: multiplier >= 1
+    )
+
+    _RANDOMSTRING_CONTROLLER = MangleControllerConfigParameter(default={"mangle_length":1.0})
+
 
     def bitlength(self):
+        # todo: make this relative to the input and output encoding values
         return self.num_chars * 8
 
     def do_match(self,dataobj):
+        # todo: make this relative to the input and output encoding values
         if dataobj.length()//8 < self.num_chars:
             return None
         for i in range(self.length//8):
@@ -379,52 +560,58 @@ class _RandomString(String,inherit_parameters = False):
             return (dataobj[:bitlength].tobytes(),bitlength)
         return None
 
-    def new_value(self):
-        self.input_encoding = "ascii"
-        length = self.num_chars
-        length_strictness = self.config.RANDOMSTRING_LENGTH_STRICTNESS
-        if length_strictness < 1.0:
-            maxlength = self.config.RANDOMSTRING_MAXLENGTH_MULTIPLIER*length
-            bitnum = 0
-            while 2**bitnum <= maxlength:
-                bitnum += 1
-            with self.config.set("INTEGER_STRICTNESS",length_strictness):
-                length = UInt(bitnum,length).value
-        charset = self.charset#{k:v for k,v in self.charset.items() if k != self.terminator}
-        chars = list(charset.keys())
-        weights = np.array(list(charset.values()))
+    def _give_n_random_chars(self, n):
+        chars = np.array(list(self.charset.keys()))
+        weights = np.array(list(self.charset.values()))
         weights /= sum(weights)
-        self.s = b''.join(
-            [bytes(cp,self.config.STRING_OUTPUT_ENCODING)
-             for cp in np.random.choice(chars,length,p=weights)]
-        )
-        return super().new_value()
+        return ''.join([c for c in np.random.choice(chars,n,p=weights)])
 
-class RandomAscii(_RandomString):
-    charset = {chr(i):1. for i in range(1,128)}
+    def typecast_to_super(self):
+        self.s = self.randomstr
 
-class RandomAsciiWhitespace(RandomAscii):
-    charset = {
-        chr(0x20) : 1.0,
-        chr(0x09) : 1.0,
-        chr(0x0a) : 1.0,
-        chr(0x0d) : 1.0
-    }
+    def new_value(self):
+        self.randomstr = self._give_n_random_chars(self.num_chars)
+        return self.randomstr.encode(self.STRING_OUTPUT_ENCODING)
 
-class RandomPrintableAscii(RandomAscii):
-    charset = {chr(i):1. for i in range(0x20,0x7d)}
+    @MangleHandler("_RANDOMSTRING_CONTROLLER")
+    def mangle_length(self):
+        if np.random.randint(0,2): # shrink the random string potentially down to 0 length
+            remove_indices = ModificationIndices(
+                self.num_chars,
+                self.RANDOMSTRING_LENGTH_STRICTNESS
+            )
+            s = {i:self.randomstr[i] for i in range(len(self.randomstr))}
+            for i in remove_indices:
+                del s[i]
+            self.randomstr = "".join([s[k] for k in sorted(s.keys())])
+            return self.randomstr.encode(self.STRING_OUTPUT_ENCODING)
+        else: # grow the random string potentially up to RANDOMSTRING_MAXLENGTH_MULTIPLIER*num_chars length
+            grow_amount = ModificationCount(
+                (self.RANDOMSTRING_MAXLENGTH_MULTIPLIER-1)*self.num_chars,
+                self.RANDOMSTRING_LENGTH_STRICTNESS
+            )
+            self.randomstr = self.randomstr + self._give_n_random_chars(grow_amount)
+            return self.randomstr.encode(self.STRING_OUTPUT_ENCODING)
 
-class RandomUrlChars(_RandomString):
+class RandomAscii(_RandomString, evaluate=True):
+    charset = {c:1. for c in bytes(list(range(1,128))).decode('ascii')}
+
+class RandomAsciiWhitespace(_RandomString, evaluate=True):
+    charset = {c:1. for c in bytes([0x20, 0x09, 0x0a, 0x0d]).decode('ascii')}
+
+class RandomPrintableAscii(_RandomString, evaluate=True):
+    charset = {c:1. for c in bytes([0x20,0x7d]).decode('ascii')}
+
+class RandomUrlChars(_RandomString, evaluate=True):
     # From RFC 3986 section 2
     gen_delims = {c:1. for c in ":/?#[]@"}
     sub_delims = {c:1. for c in "!$&'()*+,;="}
     nums = {c:3. for c in "0123456789"}
-    uppers = {chr(c):3. for c in range(0x41,0x5b)}
-    lowers = {chr(c):3. for c in range(0x61,0x7b)}
+    uppers = {c:3. for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"}
+    lowers = {c:3. for c in "abcdefghijklmnopqrstuvwxyz"}
     charset = {**gen_delims,**sub_delims,**nums,**uppers,**lowers}
 
-@BaseClass
-class Empty(DataClass):
+class Empty(DataClass, baseclass=True):
     def new_value(self):
         raise EmptyNodeError()
     def bitlength(self):

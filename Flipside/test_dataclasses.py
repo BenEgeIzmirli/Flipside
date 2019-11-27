@@ -173,3 +173,4 @@ class TestDataClasses(TestCase):
 
         self.assertTrue((D1_2_1()+D1_2_2()).baseclass() is D1_2)
 
+    # todo: make a test for parameter inheritance

@@ -25,3 +25,9 @@ class TypeNameClashException(Exception):
 
 class TypeNotFoundException(Exception):
     pass
+
+class TypingConflictException(Exception):
+    pass
+
+class ValidationCallbackFailureException(Exception):
+    pass

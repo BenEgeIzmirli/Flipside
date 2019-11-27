@@ -1,8 +1,11 @@
+# todo: troubleshoot why Parameter.py makes this grey out
 import Flipside.Types as Types
+
 from Flipside.Exceptions import *
 from Flipside.MagicMethods import *
-from Flipside.Config import Config
+#from Flipside.Config import Config
 from Flipside.Parameter import *
+from Flipside.Stats import *
 from collections import OrderedDict
 
 class LazyClassMeta(Types.FlipsideType, globaltype=True):
@@ -17,10 +20,18 @@ class LazyClassMeta(Types.FlipsideType, globaltype=True):
         # In this case, the user has instructed this class definition to not inherit any of the
         # base classes' argspec parameters.
         if "inherit_parameters" in kwargs and not kwargs["inherit_parameters"]:
-            new_attrs["argspec"] = Argspec()
+            # First, we initialize the argspec to get rid of all inheritable parameters
+            # except for the ones related to configuration.
+            new_attrs["argspec"] = Argspec([
+                (name,paramobj)
+                for name,paramobj in bases[0].argspec.items()
+                if isinstance(paramobj,Types.get_global_type("ConfigParameter"))
+            ]) if hasattr(bases[0],"argspec") else Argspec()
+
             # At this point, the inherited argspec should be cleared, as the __getattribute__
-            # call to retrieve the "argspec" parameter should yield this empty Argspec instance,
-            # after it is returned in the dictionary in the return statement of this function.
+            # call to retrieve the "argspec" parameter should yield this nearly-empty Argspec
+            # instance, after it is returned in the dictionary in the return statement of this
+            # function.
 
             # However, there is one more problem - __getattribute__ performs an attribute name
             # lookup on the base classes before it creates a new attribute. This means that, if
@@ -54,6 +65,8 @@ class LazyClassMeta(Types.FlipsideType, globaltype=True):
             for base in bases:
                 if hasattr(base,"argspec"):
                     redefine |= set(base.argspec.keys())
+            for configparamname in new_attrs["argspec"]:
+                redefine.remove(configparamname)
 
             # Next, we define a trivial property object for each redefined attribute.
             def give_property_functions(attrname):
@@ -102,7 +115,7 @@ class LazyClassMeta(Types.FlipsideType, globaltype=True):
                 # else:
                 #
                 ret = ret.value
-            if not self.argspec[attrname].typecheck(ret):
+            if not self.argspec[attrname].validate(ret):
                 raise Exception("Parameter {} resolved to a value with type {}, which is illegal according to the typing schema.".format(
                     attrname,type(ret)
                 ))
@@ -114,7 +127,7 @@ class LazyClassMeta(Types.FlipsideType, globaltype=True):
         _attrname = "_{}".format(attrname)
 
         def setter(self, newval):
-            if not self.argspec[attrname].typecheck(newval):
+            if not self.argspec[attrname].validate(newval):
                 raise Exception("Parameter {} specified as a value with type {}, which is illegal according to the typing schema.".format(
                     attrname,type(newval)
                 ))
@@ -139,7 +152,7 @@ class LazyClassMeta(Types.FlipsideType, globaltype=True):
                     # into a greater tree using __setitem__. Therefore, we use an Xref
                     # object, to integrate the data from a separate tree into this tree.
                     if isinstance(newval, Types.get_global_type("Region")):
-                        newval = newval.__xref_class__(newval) #Xref(newval)
+                        newval = Types.get_global_type("Xref")(newval)
             if isinstance(newval, Types.get_global_type("LazyClass")):
                 for va in self.argspec[attrname].value_affects:
                     self.dependencies[va][attrname] = newval
@@ -182,6 +195,14 @@ class LazyClassMeta(Types.FlipsideType, globaltype=True):
             remove.append(attrname)
         for r in remove:
             del attrs[r]
+
+        # Reorganize the argspec so that the ConfigParameter objects are all at the end
+        reorder = [
+            attrname for attrname,paramobj in argspec.items()
+            if isinstance(paramobj, Types.get_global_type("ConfigParameter"))
+        ]
+        for attrname in reorder:
+            argspec.move_to_end(attrname)
 
     @classmethod
     def do_lazy_operation(mcs, funcname):
@@ -243,10 +264,7 @@ class LazyClass(Types.Deepcopiable, metaclass=LazyClassMeta, globaltype=True):
         self.display_args = []
         self.display_kwargs = OrderedDict()
 
-        self.config = Config.freeze()
-
         self._baseclass = None
-        self.is_baseclass = False
 
         handled = {argname:False for argname in self.argspec}
         for i,argname in enumerate(self.argspec):
@@ -289,7 +307,7 @@ class LazyClass(Types.Deepcopiable, metaclass=LazyClassMeta, globaltype=True):
         self.being_solidified["value"] = True
         raise_cyclical = None
         try:
-            self._value = self.new_value()
+            self._value = self._new_value()
         except CyclicalDependencyError as e:
             raise_cyclical = str(e)
         if raise_cyclical:
@@ -299,6 +317,10 @@ class LazyClass(Types.Deepcopiable, metaclass=LazyClassMeta, globaltype=True):
         return self._value
 
     value = property(fget=_getvalue)
+
+    # This is to assist with the DataClass percolate-up-through-baseclasses functionality.
+    def _new_value(self):
+        return self.new_value()
 
     def _getlength(self):
         if self.solidified["length"]:
@@ -446,17 +468,26 @@ class LazyWrapper(LazyClass, globaltype=True):
                         raise DataClassMixingError("DataClass of type {} does not mix with DataClasses of generic type {}".format(type(dep), self.baseclass))
         return self._baseclass
 
+def MangleHandler(controller_name):
+    def mangle_wrapper(func):
+        func.mangle_handler = True
+        func.mangle_controller_name = controller_name
+        return func
+    return mangle_wrapper
+# def MangleHandler(func):
+#     func.mangle_handler = True
+#     return func
 
 # DataClasses are objects which symbolically represent basic data types such
 # as integers or strings, representing a mapping between their symbolic value
 # and their bitwise representation when they are added to a Data object.
 class DataClassMeta(LazyClassMeta, globaltype=True):
     def __new__(mcs,name,bases,attrs,**kwargs):
-        if len(bases) and hasattr(bases[0],"is_baseclass"):
-            attrs["is_baseclass"] = False
+        attrs["is_baseclass"] = kwargs["baseclass"] if "baseclass" in kwargs else False
+        attrs["do_evaluate"] = kwargs["evaluate"] if "evaluate" in kwargs else False
         return LazyClassMeta.__new__(mcs,name,bases,attrs,**kwargs)
 
-class DataClass(LazyClass, metaclass=DataClassMeta, globaltype=True):
+class DataClass(LazyClass, metaclass=DataClassMeta, globaltype=True, baseclass=True):
     def baseclass(self):
         if self._baseclass is not None:
             return self._baseclass
@@ -471,15 +502,54 @@ class DataClass(LazyClass, metaclass=DataClassMeta, globaltype=True):
             self._baseclass = self.__class__
         return self._baseclass
 
-# Use this function as a decorator to a DataClass subclass to specify that
-# instances of this class can be logically combined with any instances of
-# its subclasses, provided that no intermediate class on the inheritance
-# chain between this class and the subclass in question has also used the
-# BaseClass decorator.
-# todo: replace this with a argument passed to the class constructor
-def BaseClass(cls):
-    cls.is_baseclass = True #cls.__mro__[1] is DataClass
-    return cls
+    def typecast_to_super(self):
+        raise NotImplementedError()
+
+    mangle_weights = NotImplemented
+
+    def mangle_once(self):
+        callbacks = OrderedDict()
+
+        # by using __dict__ instead of __dir__, we only get the functions that are specified
+        # in this specific class definition, instead of those that may be inherited from base
+        # classes.
+        for attrname,attr in type(self).__dict__.items():
+            if not callable(attr):
+                continue
+            if not hasattr(attr,"mangle_handler"):
+                continue
+            callbacks[attrname] = (attr.mangle_controller_name,attr)
+
+        composite_weights = {}
+        for callback_name,tup in callbacks.items():
+            controller_name,callback = tup
+            composite_weights[callback_name] = getattr(self,controller_name)[callback_name]
+
+        if len(composite_weights):
+            return callbacks[Choose(composite_weights)][1](self)
+        else:
+            return None
+
+    def _new_value(self):
+        mro = self.__class__.__mro__
+        ret = self.new_value()
+        mangle_result = self.mangle_once()
+        if mangle_result is not None:
+            ret = mangle_result
+        typecast_func = self.typecast_to_super
+
+        for i,cls in enumerate(mro):
+            if i+1 >= len(mro):
+                break
+            if hasattr(mro[i+1],"do_evaluate") and mro[i+1].do_evaluate:
+                typecast_func()
+                sup = super(cls,self)
+                mangle_result = sup.mangle_once()
+                if mangle_result is not None:
+                    ret = mangle_result
+                typecast_func = sup.typecast_to_super
+
+        return ret
 
 
 class Op(LazyWrapper, globaltype=True):

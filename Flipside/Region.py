@@ -3,7 +3,7 @@ from Flipside.Data import Data
 from Flipside.LazyClass import *
 from Flipside.DataClasses import UInt,Bytes
 from Flipside.MagicMethods import IOPS_TO_OPS
-from Flipside.Config import Config
+#from Flipside.Config import Config
 from Flipside.Stats import *
 import Flipside.Types as Types
 import logging
@@ -282,20 +282,7 @@ class RegionTraversable(Traversable):
             ret.data = self.data.deepcopy()
         return ret
 
-class RegionMeta(Types.FlipsideType, globaltype=True):
-    def __new__(mcs,name,bases,attrs,**kwargs):
-        mcs.process_configvars(attrs)
-        return Types.FlipsideType.__new__(mcs,name,bases,attrs,**kwargs)
-
-    @staticmethod
-    def process_configvars(attrs):
-        config = {}
-        for configname in Config.__all__:
-            if configname in attrs:
-                config[configname] = attrs[configname]
-        attrs["config_delta"] = config
-
-class Region(Types.FlipsideObject, metaclass=RegionMeta, globaltype=True):
+class Region(Types.FlipsideObject, globaltype=True):
 
     traversable_class = RegionTraversable
 
@@ -403,13 +390,9 @@ class Region(Types.FlipsideObject, metaclass=RegionMeta, globaltype=True):
         return node
 
     def do_flip(self,mangle=False):
-        original_config = {name:getattr(Config,name) for name in self.config_delta}
-        Config.sync(self.config_delta)
-        self.config = Config.freeze()
         self.flip(*self.flip_args,**self.flip_kwargs)
         if mangle:
             self.mangle()
-        Config.sync(original_config)
 
     def generate(self):
         self.do_flip(True)
@@ -454,10 +437,9 @@ class Region(Types.FlipsideObject, metaclass=RegionMeta, globaltype=True):
         kwargs = ",".join([argname+"="+repr(kwarg) for argname,kwarg in self.flip_kwargs])
         return ret + "({})".format(",".join(list(filter(None,[args,kwargs]))))
 
+    # todo: move this to Node
     def mangle(self):
         return
-        if self.config.TREE_MANGLE_STRICTNESS == 1.0:
-            return
         all_nodes = self.tree.traverse(True,True)
         if not len(all_nodes):
             return
