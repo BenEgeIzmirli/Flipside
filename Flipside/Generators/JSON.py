@@ -3,42 +3,25 @@ from Flipside.DataClasses import *
 from Flipside.Generators.URL import BaseURLClass
 import re
 
-class JSON_ws(Region):
-    RANDOMSTRING_LENGTH_STRICTNESS = 0.
-    RANDOMSTRING_MAXLENGTH_MULTIPLIER = 10
-    def flip(self):
-        if Maybe(3):
-            self["ws:"] = RandomAsciiWhitespace(1)
-
 class JSON_StructuralCharacter(Region):
+    char = NotImplemented
     def flip(self, char):
-        self["ws:"] = JSON_ws()
+        self["ws:"] = RandomAsciiWhitespace(1)
         self["char"] = String(char)
-        self["ws:"] = JSON_ws()
+        self["ws:"] = RandomAsciiWhitespace(1)
 
 class JSON_begin_array(JSON_StructuralCharacter):
-    def flip(self):
-        super().flip("\x5b")
+    char = "\x5b"
 class JSON_begin_object(JSON_StructuralCharacter):
-    def flip(self):
-        super().flip("\x7b")
+    char = "\x7b"
 class JSON_end_array(JSON_StructuralCharacter):
-    def flip(self):
-        super().flip("\x5d")
+    char = "\x5d"
 class JSON_end_object(JSON_StructuralCharacter):
-    def flip(self):
-        super().flip("\x7d")
+    char = "\x7d"
 class JSON_name_separator(JSON_StructuralCharacter):
-    def flip(self):
-        super().flip("\x3a")
+    char = "\x3a"
 class JSON_value_separator(JSON_StructuralCharacter):
-    def flip(self):
-        super().flip("\x2c")
-
-class JSON_url(BaseURLClass):
-    INNOVATION_STRICTNESS = 0.9
-    STRING_STRICTNESS = 0.95
-    UNICODE_ENCODING_STYLE = "\\u{}{}"
+    char = "\x2c"
 
 class JSON_string(Region):
     @staticmethod

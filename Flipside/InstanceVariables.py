@@ -2,7 +2,7 @@ import Flipside.Types as Types
 from Flipside.Exceptions import *
 from collections import OrderedDict
 
-class Argspec(OrderedDict, Types.Deepcopiable, globaltype=True):
+class Varspec(OrderedDict, Types.Deepcopiable, globaltype=True):
 
     @property
     def args(self):
@@ -21,26 +21,28 @@ class Argspec(OrderedDict, Types.Deepcopiable, globaltype=True):
         return ret
 
     def deepcopy(self):
-        return Argspec(self.items())
+        return Varspec(self.items())
 
 
 class _NoDefault:
     pass
 
-class Parameter(Types.FlipsideObject, globaltype=True):
+class InstanceVariable(Types.FlipsideObject, globaltype=True):
     def __init__(self,
                  default=_NoDefault,
-                 value_affects=[],
+                 value_affects=["length","value"],
                  typing=None,
                  validation_callback=None):
-        self.is_kwarg = default is not _NoDefault
         self.default = default
         self.value_affects = value_affects
         self.typing = typing
         self.validation_callback = validation_callback
 
-        if typing and self.is_kwarg:
+        if typing and self.has_default_value():
             self.validate(default)
+
+    def has_default_value(self):
+        return self.default is not _NoDefault
 
     def validate(self,obj):
         if self.typing:
@@ -63,25 +65,30 @@ class Parameter(Types.FlipsideObject, globaltype=True):
             return True
         return type(obj) in self.typing
 
-class ConfigParameter(Parameter, globaltype=True):
+class Parameter(InstanceVariable, globaltype=True):
+    def __init__(self,
+                 default=_NoDefault,
+                 value_affects=["length","value"],
+                 typing=None,
+                 validation_callback=None):
+        super().__init__(default,value_affects,typing,validation_callback)
+        self.is_kwarg = self.has_default_value()
+
+class ConfigParameter(InstanceVariable, globaltype=True):
     # we require a default value for all ConfigParameters, so that every DataClass
     # object works out-of-the-box by just specifying the desired value, and also
     # so that all ConfigParameters are kwargs instead of regular args.
-    def __init__(self, default, value_affects=[], typing=None, validation_callback=None):
+    def __init__(self, default, value_affects=["length","value"], typing=None, validation_callback=None):
+        self.is_kwarg = True
         super().__init__(default,value_affects,typing,validation_callback)
 
 class StrictnessConfigParameter(ConfigParameter, globaltype=True):
-    def __init__(self):
-        default = 1.0
-        value_affects = ["length","value"]
-        typing = [int,float]
+    def __init__(self, default=1.0):
         validation_callback = lambda strictness: -1.0 <= strictness and strictness <= 1.0
-        super().__init__(default,value_affects,typing,validation_callback)
+        super().__init__(default,typing=[int,float],validation_callback=validation_callback)
 
 class MangleControllerConfigParameter(ConfigParameter, globaltype=True):
     def __init__(self,default):
-        value_affects=["length", "value"]
-        typing=[dict]
         # all keys must be strings or None, and all values must be either integers or floats.
         validation_callback=lambda d: False not in [type(k) in (str,type(None)) and type(v) in (int, float) for k, v in d.items()]
-        super().__init__(default,value_affects,typing,validation_callback)
+        super().__init__(default,typing=[dict],validation_callback=validation_callback)

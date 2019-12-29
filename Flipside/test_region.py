@@ -114,6 +114,10 @@ class TestRegion(TestCase):
         class MyRegion(Region):
             testing=True
             def flip(self):
+                # we need to use the capitalized Len function, because by default, Python
+                # takes the result of __len__ and feeds it into __index__ which requires
+                # that the return value of __len__ is an integer, while we want it to
+                # return a lazily-evaluated integer as a LazyClass instance.
                 self["length"] = UInt(8,Len(self["data"]))
                 self["data"] = String("")
                 while randint(0,5):
@@ -177,62 +181,6 @@ class TestRegion(TestCase):
         reg.generate()
         self.assertEqual(reg.dataobj.tobytes(),b'')
 
-    # This one is not really a test, more for visual inspection of the output.
-    def test_URL_spec(self):
-        from Flipside.Generators.URL import BaseURLClass
-        class URL(BaseURLClass):
-            STRING_STRICTNESS = 0.95
-            UNICODE_ENCODING_STYLE = "\\u{}{}"
-            INNOVATION_STRICTNESS = 0.8
-            TREE_MANGLE_STRICTNESS = 0.5
-
-            RANDOMSTRING_LENGTH_STRICTNESS = 0.
-            RANDOMSTRING_MAXLENGTH_MULTIPLIER = 100
-
-        testparseresult = urlparse("https://google.com?test=https%3A%2F%2Fgoogle.com%2F%0A")
-
-        for i in range(10):
-            url = URL(pr=testparseresult)
-            url.generate()
-            print(url.dataobj.tobytes())
-
-    def test_JSON_spec(self):
-        from Flipside.Generators.JSON import JSON_object
-        class _JSON_object(JSON_object):
-            STRING_STRICTNESS = 0.9
-            TREE_MANGLE_STRICTNESS = 0.97
-            TREE_MANGLE_OPERATIONS = {
-                "move_swap": 0.0,
-                "move_randomly": 0.0,
-
-                "duplicate_consecutive": 1.0,
-                "duplicate_randomly": 1.0,
-
-                "remove_randomly": 1.0
-            }
-        for i in range(10):
-            j = _JSON_object({"publisherDomain":"casabatest.com"})
-            j.generate()
-            print(j.dataobj.tobytes())
-
-    def test_config_scoping(self):
-        class MySubRegion(Region):
-            INTEGER_STRICTNESS = -1
-            def flip(self):
-                self["b"] = UInt(8,self["../a"])
-        class MyRegion(Region):
-            INTEGER_STRICTNESS = 1
-            def flip(self):
-                self["a"] = UInt(8)
-                self["b"] = UInt(8,self["a"])
-                self["child"] = MySubRegion()
-        for i in range(10):
-            reg = MyRegion()
-            reg.generate()
-            out = reg.dataobj.tobytes()
-            self.assertEqual(out[0],out[1])
-            self.assertNotEqual(out[0],out[2])
-
     def test_node_expiry(self):
         class MyRegion(Region):
             def flip(self,expire_in_flipfunction=False):
@@ -279,9 +227,7 @@ class TestRegion(TestCase):
                 self["d"] = self["../a"]
         r = A()
         r.generate()
-        print(r.tree.display(show_phantom=True))
         r["b"].merge(B)
-        print(r.tree.display(show_phantom=True))
         self.assertEqual(r.dataobj.tobytes(),b"\x05\x00\x07\x00\x05")
 
         # Test 1.2
@@ -290,7 +236,11 @@ class TestRegion(TestCase):
                 self["c"] = UInt(8,11)
         r = A()
         r.generate()
+        print("hello 1")
+        print(r.tree.display(show_phantom=True))
         r["b"].merge(B)
+        print("hello 2")
+        print(r.tree.display(show_phantom=True))
         self.assertEqual(r.dataobj.tobytes(),b"\x05\x00\x0b\x00")
 
         # Test 2.3
@@ -312,26 +262,15 @@ class TestRegion(TestCase):
         r["b"].remove()
         self.assertEqual(r.dataobj.tobytes(),b"\x01")
 
-    def test_conditional_generation(self):
-        class MyRegion(Region):
-            def flip(self):
-                self["a"] = UInt(8,3)
-                self["b"] = UInt(8,4)
-                self["c"] = If(r["a"]<2,String(" Less than 2"),String(" Greater than or equal to 2"))
-
-        r = MyRegion()
-        r.generate()
-        self.assertEqual(r.dataobj.tobytes(),b"\x03\x04 Greater than or equal to 2")
-
     def test_conditional_generation_with_subregions(self):
 
         class MyRegion(Region):
             def flip(self):
                 self["a"] = UInt(8,0,3)
-                self["b"] = If(self["a"]<2,ThenRegion(),ElseRegion())
+                self["b"] = ThenRegion() if self["a"]<2 else ElseRegion()
         class ThenRegion(Region):
             def flip(self):
-                self["c"] = If(self["/a"]==0,UInt(8,0xa),UInt(8,0xb))
+                self["c"] = UInt(8,0xa) if self["/a"]==0 else UInt(8,0xb)
         class ElseRegion(Region):
             def flip(self):
                 self["c"] = UInt(8,0xc)
@@ -357,10 +296,10 @@ class TestRegion(TestCase):
             def flip(self):
                 self["sum"] = self["b/c"]+1
                 self["a"] = UInt(8,0,3)
-                self["b"] = If(self["a"]<2,ThenRegion(),ElseRegion())
+                self["b"] = ThenRegion() if self["a"]<2 else ElseRegion()
         class ThenRegion(Region):
             def flip(self):
-                self["c"] = If(self["a"]==0,UInt(8,0xa),UInt(8,0xb))
+                self["c"] = UInt(8,0xa) if self["a"]==0 else UInt(8,0xb)
         class ElseRegion(Region):
             def flip(self):
                 self["c"] = UInt(8,0xc)
@@ -572,7 +511,7 @@ class TestRegion(TestCase):
                 self["b"] = ThenRegion() if self["a"]<2 else ElseRegion()
         class ThenRegion(Region):
             def flip(self):
-                self["c"] = UInt(8,0xa) if self["a"]==0 else UInt(8,0xb)
+                self["c"] = UInt(8,0xa) if self["/a"]==0 else UInt(8,0xb)
         class ElseRegion(Region):
             def flip(self):
                 self["c"] = UInt(8,0xc)
@@ -580,4 +519,5 @@ class TestRegion(TestCase):
         r = MyRegion()
         r.generate()
         parseresult = r.parse(b"\x00\x0a")
+        print(parseresult.display())
         self.assertEqual(parseresult["b/c"].data,0xa)

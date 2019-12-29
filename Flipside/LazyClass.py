@@ -1,10 +1,9 @@
-# todo: troubleshoot why Parameter.py makes this grey out
+# todo: troubleshoot why InstanceVariables.py makes this grey out
 import Flipside.Types as Types
 
 from Flipside.Exceptions import *
 from Flipside.MagicMethods import *
-#from Flipside.Config import Config
-from Flipside.Parameter import *
+from Flipside.InstanceVariables import *
 from Flipside.Stats import *
 from collections import OrderedDict
 
@@ -20,16 +19,25 @@ class LazyClassMeta(Types.FlipsideType, globaltype=True):
         # In this case, the user has instructed this class definition to not inherit any of the
         # base classes' argspec parameters.
         if "inherit_parameters" in kwargs and not kwargs["inherit_parameters"]:
-            # First, we initialize the argspec to get rid of all inheritable parameters
-            # except for the ones related to configuration.
-            new_attrs["argspec"] = Argspec([
-                (name,paramobj)
-                for name,paramobj in bases[0].argspec.items()
-                if isinstance(paramobj,Types.get_global_type("ConfigParameter"))
-            ]) if hasattr(bases[0],"argspec") else Argspec()
+            # First, we initialize the argspec and varspec to get rid of all Parameter inheritances.
+            # ConfigParameters and InstanceVariable objects still get inherited.
+            new_argspec = []
+            new_varspec = []
+            if hasattr(bases[0],"varspec"):
+                # We want all InstanceVariable objects that are not Parameters. However,
+                # we want to continue inheriting ConfigParameters.
+                for name,varobj in bases[0].varspec.items():
+                    if isinstance(varobj,Types.get_global_type("Parameter")):
+                        continue
+                    if isinstance(varobj,Types.get_global_type("ConfigParameter")):
+                        new_argspec.append((name,varobj))
+                    new_varspec.append((name,varobj))
+
+            new_attrs["argspec"] = Varspec(new_argspec)
+            new_attrs["varspec"] = Varspec(new_varspec)
 
             # At this point, the inherited argspec should be cleared, as the __getattribute__
-            # call to retrieve the "argspec" parameter should yield this nearly-empty Argspec
+            # call to retrieve the "argspec" parameter should yield this nearly-empty Varspec
             # instance, after it is returned in the dictionary in the return statement of this
             # function.
 
@@ -63,9 +71,9 @@ class LazyClassMeta(Types.FlipsideType, globaltype=True):
             # First, we enumerate the variables that need to be redefined in this class definition:
             redefine = set()
             for base in bases:
-                if hasattr(base,"argspec"):
-                    redefine |= set(base.argspec.keys())
-            for configparamname in new_attrs["argspec"]:
+                if hasattr(base,"varspec"):
+                    redefine |= set(base.varspec.keys())
+            for configparamname in new_attrs["varspec"]:
                 redefine.remove(configparamname)
 
             # Next, we define a trivial property object for each redefined attribute.
@@ -83,7 +91,8 @@ class LazyClassMeta(Types.FlipsideType, globaltype=True):
 
         # In this case, we inherit the base class' argspec parameters.
         else:
-            new_attrs["argspec"] = bases[0].argspec.deepcopy() if hasattr(bases[0],"argspec") else Argspec()
+            new_attrs["argspec"] = bases[0].argspec.deepcopy() if hasattr(bases[0], "argspec") else Varspec()
+            new_attrs["varspec"] = bases[0].varspec.deepcopy() if hasattr(bases[0], "varspec") else Varspec()
         return new_attrs
 
     @staticmethod
@@ -115,8 +124,8 @@ class LazyClassMeta(Types.FlipsideType, globaltype=True):
                 # else:
                 #
                 ret = ret.value
-            if not self.argspec[attrname].validate(ret):
-                raise Exception("Parameter {} resolved to a value with type {}, which is illegal according to the typing schema.".format(
+            if not self.varspec[attrname].validate(ret):
+                raise Exception("Variable {} resolved to a value with type {}, which is illegal according to the typing schema.".format(
                     attrname,type(ret)
                 ))
             return ret
@@ -127,7 +136,7 @@ class LazyClassMeta(Types.FlipsideType, globaltype=True):
         _attrname = "_{}".format(attrname)
 
         def setter(self, newval):
-            if not self.argspec[attrname].validate(newval):
+            if not self.varspec[attrname].validate(newval):
                 raise Exception("Parameter {} specified as a value with type {}, which is illegal according to the typing schema.".format(
                     attrname,type(newval)
                 ))
@@ -154,11 +163,11 @@ class LazyClassMeta(Types.FlipsideType, globaltype=True):
                     if isinstance(newval, Types.get_global_type("Region")):
                         newval = Types.get_global_type("Xref")(newval)
             if isinstance(newval, Types.get_global_type("LazyClass")):
-                for va in self.argspec[attrname].value_affects:
+                for va in self.varspec[attrname].value_affects:
                     self.dependencies[va][attrname] = newval
                     self.all_dependencies[attrname] = newval
             else:
-                for va in self.argspec[attrname].value_affects:
+                for va in self.varspec[attrname].value_affects:
                     if attrname in self.dependencies[va]:
                         del self.dependencies[va][attrname]
                     if attrname in self.all_dependencies:
@@ -170,10 +179,15 @@ class LazyClassMeta(Types.FlipsideType, globaltype=True):
     def __new__(mcs, name, bases, attrs,**kwargs):
         mcs.consume_parameters(attrs)
 
-        argspec = attrs["argspec"]
+        varspec = attrs["varspec"]
 
-        for arg in argspec:
-            attrs[arg] = property(mcs.give_getter(arg), mcs.give_setter(arg))
+        for argname,arg in varspec.items():
+            #print(name,argname,type(arg))
+            attrs[argname] = property(mcs.give_getter(argname), mcs.give_setter(argname))
+            # we need to manually assign the default values so that they
+            # can be accessed before their value is explicitly assigned.
+            if arg.has_default_value():
+                attrs["_"+argname] = arg.default
 
         for attrname in LAZY_METHODS:
             if attrname not in attrs:
@@ -186,12 +200,15 @@ class LazyClassMeta(Types.FlipsideType, globaltype=True):
     @classmethod
     def consume_parameters(mcs, attrs):
         argspec = attrs["argspec"]
+        varspec = attrs["varspec"]
 
         remove = []
         for attrname,attr in attrs.items():
-            if not isinstance(attr, Types.get_global_type("Parameter")):
+            if not isinstance(attr, Types.get_global_type("InstanceVariable")):
                 continue
-            argspec[attrname] = attr
+            varspec[attrname] = attr
+            if type(attr) in [Types.get_global_type("Parameter"),Types.get_global_type("ConfigParameter")]:
+                argspec[attrname] = attr
             remove.append(attrname)
         for r in remove:
             del attrs[r]
@@ -218,7 +235,15 @@ class LazyClassMeta(Types.FlipsideType, globaltype=True):
     def do_constraining_operation(mcs, funcname):
         def do_now(self, *args):
             args = [arg.value if isinstance(arg, Types.get_global_type("LazyClass")) else arg for arg in args]
-            return getattr(self.value, funcname)(*args)
+            try:
+                return getattr(self.value, funcname)(*args)
+            except AttributeError as e:
+                raise UnresolvedDependencyError(("The value of the node {} is ambiguous. Its value needs to be "+
+                                                "solidified at this point because the constraining operation {} "+
+                                                "requires its operand to be solidified as it can not be evaluated "+
+                                                "lazily, presumably because it is inside an if statement or other "+
+                                                "syntactic context that determines the control flow of the structure "+
+                                                "generation logic.").format(repr(self),funcname)) from e
 
         return do_now
 
@@ -345,6 +370,7 @@ class LazyClass(Types.Deepcopiable, metaclass=LazyClassMeta, globaltype=True):
         self._matching_mode = True
         matchresult = self.do_match(dataobj)
         if matchresult is None:
+            self._matching_mode = False
             return Match(dataobj)
         newvalue, matchlength = matchresult
         self._match = newvalue

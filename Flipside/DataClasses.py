@@ -189,8 +189,7 @@ class SInt(IntegerAbstract, evaluate=True):
 
 class Bytes(DataClass, baseclass=True, evaluate=True):
     b = Parameter(
-        typing=[bytes,bytearray],
-        value_affects=["length","value"]
+        typing=[bytes,bytearray]
     )
     BYTES_STRICTNESS = StrictnessConfigParameter()
     BYTES_OPERATIONS = MangleControllerConfigParameter(
@@ -198,6 +197,8 @@ class Bytes(DataClass, baseclass=True, evaluate=True):
             "modify_randomly" : 1.0
         }
     )
+
+    mangled_bytearray = InstanceVariable(typing=[bytearray])
 
     def do_match(self,dataobj):
         if dataobj.length()//8 < len(self.b):
@@ -231,23 +232,23 @@ class Bytes(DataClass, baseclass=True, evaluate=True):
 
 class String(Bytes, inherit_parameters=False, evaluate=True):
 
+    # The only constraint is that it must be possible to cast the input to a string.
     s = Parameter(
-        value_affects=["length","value"],
         validation_callback=lambda s: str(s) is not None
     )
+
+    mangled_string = InstanceVariable(typing=[str])
 
     STRING_STRICTNESS = StrictnessConfigParameter()
 
     STRING_INPUT_ENCODING = ConfigParameter(
         default="ascii",
-        value_affects=["length","value"],
         typing=[str]
         # todo: add a validation callback for all acceptable input encodings
     )
 
     STRING_OUTPUT_ENCODING = ConfigParameter(
         default="utf-8",
-        value_affects=["length","value"],
         typing=[str]
         # todo: add a validation callback for all acceptable input encodings
     )
@@ -277,7 +278,6 @@ class String(Bytes, inherit_parameters=False, evaluate=True):
         default = [
             "\\b", "\\f", "\\n", "\\r", "\\t", "\\\"", "\\\\"
         ],
-        value_affects=["length","value"],
         typing=[list,dict]
     )
 
@@ -297,7 +297,19 @@ class String(Bytes, inherit_parameters=False, evaluate=True):
     # todo: add a validation step to LazyClass that ensures that, even if inherit_parameters=False,
     #       the user cannot define Parameters with names that conflict with any of the base classes
     def typecast_to_super(self):
-        self.b = self.convert_to_bytes()
+        self.b = self.mangled_bytes
+
+    def new_value(self):
+        # todo: look into creating a per-class initialization function
+        self.mangled_string = self.s
+        mangled_bytes = self.convert_to_bytes()
+        self.mangled_bytes = mangled_bytes
+        return mangled_bytes
+
+    def bitlength(self):
+        if isinstance(self._s,LazyClass):
+            return self._s.length
+        return len(self.s)
 
     @MangleHandler("STRING_OPERATIONS")
     def swap_unicode_confusables(self):
@@ -360,15 +372,6 @@ class String(Bytes, inherit_parameters=False, evaluate=True):
                 urlencoded = "%{}".format(byte[2:])
             b[index] = bytes(urlencoded,self.STRING_INPUT_ENCODING)
         return b"".join(b)
-
-
-    def new_value(self):
-        return self.convert_to_bytes()
-
-    def bitlength(self):
-        if isinstance(self._s,LazyClass):
-            return self._s.length
-        return len(self.s)
 
 class _EscapedString(String):
 
@@ -486,7 +489,6 @@ class UrlEncodedString(_EscapedString, evaluate=True):
 
     URLENCODING_CHARACTER_SET = ConfigParameter(
         default = "utf-8",
-        value_affects = ["length","value"],
         typing = [str]
         # todo: incorporate validity callback that ensures that the specified encoding is valid
     )
@@ -528,15 +530,13 @@ class _RandomString(String, inherit_parameters=False):
     charset = NotImplemented
 
     num_chars = Parameter(
-        typing=[int,STARtype,PLUStype,QMARKtype],
-        value_affects=["length","value"]
+        typing=[int,STARtype,PLUStype,QMARKtype]
     )
 
     RANDOMSTRING_LENGTH_STRICTNESS = StrictnessConfigParameter()
 
     RANDOMSTRING_MAXLENGTH_MULTIPLIER = ConfigParameter(
         default = 2,
-        value_affects = ["length","value"],
         typing = [int,float],
         validation_callback = lambda multiplier: multiplier >= 1
     )

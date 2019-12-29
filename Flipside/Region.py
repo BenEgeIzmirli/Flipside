@@ -3,7 +3,6 @@ from Flipside.Data import Data
 from Flipside.LazyClass import *
 from Flipside.DataClasses import UInt,Bytes
 from Flipside.MagicMethods import IOPS_TO_OPS
-#from Flipside.Config import Config
 from Flipside.Stats import *
 import Flipside.Types as Types
 import logging
@@ -28,16 +27,11 @@ class NodeMeta(LazyClassMeta, globaltype=True):
         return lazy_do_iop
 
 class Node(LazyWrapper, metaclass=NodeMeta, globaltype=True):
-    #--------------------
-    # Argspec
 
     parent_traversable = Parameter()
     parent_region = Parameter()
     data = Parameter(default=None)
     expired = Parameter(default=False)
-
-    # End Argspec
-    #--------------------
 
     def new_value(self):
         if self.parent_traversable.is_leaf() or self.expired:
@@ -138,7 +132,6 @@ class Node(LazyWrapper, metaclass=NodeMeta, globaltype=True):
         # raise FailedNode(failednode)
 
     def merge(self,regionclass,flip_args=(),flip_kwargs={}):
-        print("AAA merging into  {}".format(repr(self)))
         if not isinstance(regionclass,type):
             raise Exception("merge() takes a Region class definition, not an instantiated object.")
         if not issubclass(regionclass,Region):
@@ -206,6 +199,8 @@ class Node(LazyWrapper, metaclass=NodeMeta, globaltype=True):
             if not Btrav.phantom:
                 continue
             Bnode = Btrav.data
+            if Bnode is None:
+                continue
 
             # This line gets the already-existing A node if the B node exists in A, otherwise
             # it makes a new phantom node. That is, in branch 1 it gets the already-existing
@@ -238,7 +233,6 @@ class Node(LazyWrapper, metaclass=NodeMeta, globaltype=True):
         oldbase = self.parent_region.base
         self.parent_region.base = self.parent_traversable
         ret = self.parent_region[identifier]
-        print("returning {}".format(repr(ret)))
         self.parent_region.base = oldbase
         return ret
 
@@ -246,7 +240,6 @@ class Node(LazyWrapper, metaclass=NodeMeta, globaltype=True):
         oldbase = self.parent_region.base
         self.parent_region.base = self.parent_traversable
         self.parent_region[identifier] = newvalue
-        print("just set {} = {}".format(repr(self.parent_region[identifier]),repr(newvalue)))
         self.parent_region.base = oldbase
 
 
@@ -297,23 +290,10 @@ class Region(Types.FlipsideObject, globaltype=True):
     # its own scope, for instance self["../e"] = UInt(8) or a similar traversal.
     __merge_predicate__ = None
 
-    def __new__(cls,*args,**kwargs):
-        if not hasattr(cls,"tree"):
-            cls.tree = cls.traversable_class()
-            cls.solidified = [False]
-        if cls.__merge_predicate__ is not None:
-            cls.tree = cls.tree[cls.__merge_predicate__]
-        return object.__new__(cls)
-    
-    def __init__(self,*args,**kwargs):
-        if self.solidified[0]:
-            self.tree = self.traversable_class()
-            if self.__merge_predicate__ is not None:
-                self.tree = self.tree[self.__merge_predicate__]
-            self.solidified[0] = False
+    def __init__(self, *args, **kwargs):
         self.flip_args = args
         self.flip_kwargs = kwargs
-        self.base = self.tree
+        self.initialize_tree()
         super().__init__()
 
     def __getitem__(self,identifier):
@@ -371,23 +351,17 @@ class Region(Types.FlipsideObject, globaltype=True):
         node.data = newvalue
         node.solidified = {"length":False,"value":False}
         if isinstance(newvalue, Region):
-
-            #self.merge(type(ret), ret.flip_args, ret.flip_kwargs)
-
-
-            # todo: UNCOMMENT THIS AND COMMENT THE REST OF THE IF STATEMENT BELOW
-            #       IN ORDER TO SWITCH TO merge()
-            #node.merge(type(newvalue), newvalue.flip_args, newvalue.flip_kwargs)
-
-            # todo: replace this logic with a Node.merge() function call
-            newvalue.tree = self.tree
-            newvalue.base = trav
-            newvalue.do_flip()
-            if not len(trav.order):
-                trav.phantom = True
+            node.merge(type(newvalue), newvalue.flip_args, newvalue.flip_kwargs)
         elif not isinstance(newvalue, Types.get_global_type("LazyClass")):
             raise Exception("Values must either be a Region object or a LazyClass object.")
         return node
+
+    def initialize_tree(self):
+        self.solidified = [False]
+        self.tree = self.traversable_class()
+        if self.__merge_predicate__ is not None:
+            self.tree = self.tree[self.__merge_predicate__]
+        self.base = self.tree
 
     def do_flip(self,mangle=False):
         self.flip(*self.flip_args,**self.flip_kwargs)
