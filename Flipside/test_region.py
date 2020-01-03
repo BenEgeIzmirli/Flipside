@@ -1,8 +1,8 @@
 from unittest import TestCase
 from Flipside.DataClasses import *
 from Flipside.Region import Region
+from Flipside.Traversable import *
 from random import randint
-from urllib.parse import urlparse
 from Flipside.Syntax import *
 
 class TestRegion(TestCase):
@@ -198,16 +198,6 @@ class TestRegion(TestCase):
         reg["a"].expire(reg["b"])
         self.assertEqual(reg.dataobj.tobytes(),b"\x07\x07")
 
-    def test_merge_predicate(self):
-        class MyRegion(Region):
-            __merge_predicate__ = "/a/b"
-            def flip(self):
-                self["c"] = UInt(8,5)
-                self["../d"] = UInt(8,7)
-        r = MyRegion()
-        r.generate()
-        self.assertEqual(r.dataobj.tobytes(),b"\x05\x07")
-
     def test_merge(self):
         class A(Region):
             def flip(self):
@@ -224,10 +214,10 @@ class TestRegion(TestCase):
         # Test 1.1
         class B(Region):
             def flip(self):
-                self["d"] = self["../a"]
+                self["/b/d"] = self["/a"]
         r = A()
         r.generate()
-        r["b"].merge(B)
+        r["b"].merge(B())
         self.assertEqual(r.dataobj.tobytes(),b"\x05\x00\x07\x00\x05")
 
         # Test 1.2
@@ -518,6 +508,7 @@ class TestRegion(TestCase):
 
         r = MyRegion()
         r.generate()
+        print(r.tree.display())
         parseresult = r.parse(b"\x00\x0a")
         print(parseresult.display())
         self.assertEqual(parseresult["b/c"].data,0xa)
