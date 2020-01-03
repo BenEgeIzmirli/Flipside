@@ -77,6 +77,8 @@ class TraversableList(defaultdict):
             tag = list(sorted(self.keys()))[tag]
         return super().__getitem__(tag)
 
+class NodeNotFoundException(Exception):
+    pass
 
 class Traversable(defaultdict):
     def __init__(self,parent=None):
@@ -101,6 +103,13 @@ class Traversable(defaultdict):
             super(defaultdict,self).__delitem__(child.token.tag)
         child.parent = None
         return child
+
+    def replace(self,child,replacer):
+        if not isinstance(replacer,Traversable):
+            raise Exception("can only replace a Traversable node with a Traversable object, got {}".format(type(replacer).__name__))
+        if not self.exists(repr(child.token)):
+            raise Exception("node {} doesn't have a child {} to replace".format(self.full_name(),child.full_name()))
+        # unfinished...
 
     def root(self):
         ret = self
@@ -129,15 +138,18 @@ class Traversable(defaultdict):
         if self.parent is None:
             return ""
         return self.parent.full_name() + "/" + self.name()
-        # heritage = [self]
-        # while heritage[-1].parent:
-        #     heritage.append(heritage[-1].parent)
-        # return "/" + "/".join(node.name() for node in reversed(heritage))
 
     def is_leaf(self):
-        return len(self.keys()) == 0 and not self.phantom#self.data != None
+        return len(self.keys()) == 0 and not self.phantom # self.data != None
 
-    def __getitem__(self, identifier):
+    def exists(self,identifier):
+        try:
+            self.__getitem__(identifier,False)
+        except NodeNotFoundException:
+            return False
+        return True
+
+    def __getitem__(self, identifier, create_automatically = True):
         if len(identifier) == 0:
             return self
         node = self.root() if identifier[0] == "/" else self
@@ -154,9 +166,18 @@ class Traversable(defaultdict):
                 node.data = None
                 #raise Exception("Trying to define or access children of a leaf node: {}".format(identifier))
             newtoken = Token(tokenstr)
+            if newtoken.tag not in self.keys():
+                if not create_automatically:
+                    raise NodeNotFoundException("{}/{}".format(node.full_name(),repr(newtoken)))
             nodelist = super(defaultdict,node).__getitem__(newtoken.tag)
+            node_was_created = False
             indexerror = None
             try:
+                if newtoken.index not in nodelist.keys():
+                    if not create_automatically:
+                        raise NodeNotFoundException("{}/{}".format(node.full_name(),repr(newtoken)))
+                    else:
+                        node_was_created = True
                 newnode = nodelist[newtoken.index]
             except IndexError:
                 indexerror = "Failed to find or create node {}:{}".format(newtoken.tag,newtoken.index)
@@ -164,6 +185,8 @@ class Traversable(defaultdict):
                 raise IndexError(indexerror)
             if newnode.parent is None:
                 newnode.parent = node
+            if node_was_created:
+                pass
             node = newnode
             if not node.token:
                 if newtoken.is_indeterminate():
@@ -225,13 +248,19 @@ class Traversable(defaultdict):
 
     def traverse(self, ordered=False, include_body_nodes=False):
         ret = []
+        #print("traverse called on {}".format(self.full_name()))
         if include_body_nodes:
             ret.append(self)
         for trav in self.children(ordered):
             if trav.is_leaf():
                 ret.append(trav)
             else:
-                ret.extend(trav.traverse(ordered))
+                # Phantom nodes are not considered leaf nodes, so we need to consider then
+                # separately here.
+                if ordered is False and trav.phantom:
+                    ret.append(trav)
+                else:
+                    ret.extend(trav.traverse(ordered))
         return ret
 
     def __hash__(self):

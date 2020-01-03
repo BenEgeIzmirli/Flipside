@@ -2,6 +2,8 @@ from Flipside.Region import Region
 from Flipside.DataClasses import *
 from urllib.parse import urlparse,quote,unquote
 
+# todo: incorporate // as a relative modifier or path fuckery fuzz case
+
 class URLScheme(Region):
     # protocol should be a string.
     def flip(self,protocol=""):

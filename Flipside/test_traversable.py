@@ -1,5 +1,5 @@
 from unittest import TestCase
-from Flipside import Traversable
+from Flipside.Traversable import Traversable
 
 class TestTraversable(TestCase):
     def make_reference_traversable(self):

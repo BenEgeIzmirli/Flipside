@@ -12,9 +12,22 @@ class EmptyNodeError(Exception):
     pass
 
 class FailedNode(Exception):
-    def __init__(self,*args,**kwargs):
-        self.original = None
-        super().__init__(*args,**kwargs)
+    pass
 
 class DataClassMixingError(Exception):
+    pass
+
+class FutureReferenceException(Exception):
+    pass
+
+class TypeNameClashException(Exception):
+    pass
+
+class TypeNotFoundException(Exception):
+    pass
+
+class TypingConflictException(Exception):
+    pass
+
+class ValidationCallbackFailureException(Exception):
     pass

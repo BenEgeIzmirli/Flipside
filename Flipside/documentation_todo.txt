@@ -1,0 +1,27 @@
+type hint where possible
+
+use reStructured text format for docstrings.
+
+function docstrings
+
+class docstrings
+
+1. Fix module __init__
+2. module docstrings
+
+
+travis ci
+tox
+twine
+sphinx
+cookiecutter
+jinja
+
+
+
+make a docs folder
+1. tutorials
+2. how-to guides
+3. references
+4. explanations
+

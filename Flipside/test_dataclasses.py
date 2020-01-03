@@ -1,5 +1,6 @@
 from unittest import TestCase
 from Flipside.DataClasses import *
+from Flipside.Data import Data
 
 class TestDataClasses(TestCase):
     def test_laziness(self):
@@ -52,3 +53,124 @@ class TestDataClasses(TestCase):
                 break
         else:
             self.fail("deepcopy()'d LazyClass instances don't have unique values")
+
+    def test_signed_integers(self):
+        for i in range(100):
+            a = SInt(8)
+            if a<-128 or a>127:
+                self.fail("{} is an invalid value for an 8-bit signed integer".format(a.value))
+
+    def test_lazy_conditionals(self):
+        for i in range(20):
+            a = UInt(8)
+            b = If(a>128,String("greater"),String("less than"))
+            if a.value > 128:
+                self.assertEqual(b.value,b"greater")
+            else:
+                self.assertEqual(b.value,b"less than")
+
+    # not comprehensive, just spot check some DataClasses' .match methods for sanity
+    def test_match_basic(self):
+        dc = UInt(8, 0xff)
+        do = Data()
+        do.add(b"\xff")
+        match = dc.match(do)
+        self.assertIsNotNone(match)
+        self.assertIsNotNone(match.matched_dataobj)
+        self.assertEqual(match.matched_dataobj.tobytes(),b"\xff")
+
+        dc = UInt(8, 0x80, 0xff)
+        do1 = Data()
+        do1.add(b"\xb0")
+        do2 = Data()
+        do2.add(b"\x40")
+        match1 = dc.match(do1)
+        match2 = dc.match(do2)
+        self.assertIsNotNone(match1)
+        self.assertIsNotNone(match2)
+        self.assertIsNotNone(match1.matched_dataobj)
+        self.assertIsNone(match2.matched_dataobj)
+
+        dc = UInt(5, 0b10101)
+        do = Data()
+        do.add("1010101010")
+        match = dc.match(do)
+        self.assertIsNotNone(match)
+        self.assertIsNotNone(match.matched_dataobj)
+        self.assertEqual(match.matched_dataobj.to01(),"10101")
+
+        from random import randint
+        dc = UInt(8)
+        do = Data()
+        do.add(bytes([randint(0,0xff)]))
+        match = dc.match(do)
+        self.assertIsNotNone(match)
+        self.assertEqual(match.matched_dataobj.tobytes(),do.tobytes())
+
+        dc = Bytes(b"\x01\x02\x03\x04")
+        do = Data()
+        do.add(b"\x01\x02\x03\x04\x05")
+        match = dc.match(do)
+        self.assertIsNotNone(match)
+        self.assertEqual(match.matched_dataobj.tobytes(),b"\x01\x02\x03\x04")
+
+        dc = RandomAscii(8)
+        do = Data()
+        do.add(b"abcdABCDeE")
+        match = dc.match(do)
+        self.assertIsNotNone(match)
+        self.assertEqual(match.matched_dataobj.tobytes(),b"abcdABCD")
+
+    # Check that a DataClasses with indeterminate lengths or values match successfully
+    def test_match_indeterminate(self):
+        dc = RandomAscii(STAR)
+        do = Data()
+        do.add(b"Here is an ASCII string.\x00")
+        match = dc.match(do)
+        self.assertIsNotNone(match)
+        self.assertIsNotNone(match.matched_dataobj)
+        self.assertEqual(match.matched_dataobj.tobytes(),b"\xff")
+
+        # UInt(8,1,0xff)*STAR
+
+    def test_baseclass(self):
+        @BaseClass
+        class D1(DataClass):
+            def new_value(self):
+                return "D1"
+        class D1_1(D1):
+            def new_value(self):
+                return "D1_1"
+        @BaseClass
+        class D1_2(D1):
+            def new_value(self):
+                return "D1_2"
+        class D1_2_1(D1_2):
+            def new_value(self):
+                return "D1_2_1"
+        class D1_2_2(D1_2):
+            def new_value(self):
+                return "D1_2_2"
+        @BaseClass
+        class D2(DataClass):
+            def new_value(self):
+                return "D2"
+
+        self.assertTrue(isinstance(D1_1(),D1))
+        self.assertTrue(isinstance(D1_2_1(),D1_2))
+        self.assertTrue(isinstance(D1_2_1(),D1))
+
+        self.assertTrue(D1_1().baseclass() is D1,str(D1_1().baseclass()))
+        self.assertTrue(D1_2_1().baseclass() is D1_2,str(D1_2_1().baseclass()))
+
+        try:
+            print((D1()+D2()).baseclass())
+            self.fail()
+        except DataClassMixingError:
+            pass
+        except:
+            raise
+
+        self.assertTrue((D1_2_1()+D1_2_2()).baseclass() is D1_2)
+
+    # todo: make a test for parameter inheritance

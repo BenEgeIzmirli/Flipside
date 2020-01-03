@@ -1,5 +1,5 @@
 from bitarray import bitarray
-from Flipside.LazyClass import LazyClass
+import Flipside.Types as Types
 
 # TODO: add encoding option to String class
 
@@ -18,18 +18,18 @@ class Data(bitarray):
         elif type(num) == bytes:
             self.frombytes(num)
         elif isinstance(num, Data):
-            self += num
-        elif isinstance(num, LazyClass):
+            # self.__add__(num)
+            self.extend(num.to01())
+        elif isinstance(num, Types.get_global_type("LazyClass")):
             val = num.value
             if type(val) == int:
-                self.extend(format(val, "0{}b".format(num.bitnum)))
-            elif type(val) == bytes:
-                self.frombytes(val)
-            elif type(val) == None:
-                pass
-            else:
-                raise NotImplementedError(
-                    "No support for adding data from DataClass object of type {}".format(type(num)))
+                newbits = num.length
+                if newbits is None:
+                    raise Exception("The object [{}] does not have a bitlength.".format(repr(num)))
+                if bits != None and newbits != bits:
+                    raise Exception("Conflicting lengths - the .length attribute of the LazyClass object is not equal to the bits parameter passed to the Data.add method.")
+                bits = newbits
+            self.add(val,bits)
         elif num == None:
             pass
         else:
@@ -40,7 +40,7 @@ class Data(bitarray):
 
     def __repr__(self):
         ret = "Data"
-        bitnum = len(self)
+        bitnum = self.length()
         bytenum = bitnum // 8
         if bytenum or bitnum:
             bytestr = "{} bytes".format(bytenum) if bytenum else ""
@@ -89,5 +89,20 @@ class Data(bitarray):
     def byte_aligned(self):
         return len(self) // 8 == 0
 
-    def __len__(self):
-        return super().__len__()//8
+    # These are necessary because the API for __len__ seems to change depending on how the bitarray was initialized.
+    def bitlength(self):
+        address, size, endianness, unused, allocated = self.buffer_info()
+        return 8*size-unused
+        #return len(self.to01())
+    def bytelength(self):
+        address, size, endianness, unused, allocated = self.buffer_info()
+        return size
+
+    def align_to(self,bitcount,fillbit=0):
+        extrabits = bitcount-(self.bitlength()%bitcount)
+        if extrabits > 0:
+            extra01 = "{{:{}<{}}}".format(fillbit,extrabits)
+            self.extend(extra01.format(''))
+    #
+    # def __len__(self):
+    #     return super().__len__()//8
