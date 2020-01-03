@@ -237,13 +237,13 @@ class LazyClassMeta(Types.FlipsideType, globaltype=True):
             args = [arg.value if isinstance(arg, Types.get_global_type("LazyClass")) else arg for arg in args]
             try:
                 return getattr(self.value, funcname)(*args)
-            except AttributeError as e:
+            except AttributeError:
                 raise UnresolvedDependencyError(("The value of the node {} is ambiguous. Its value needs to be "+
                                                 "solidified at this point because the constraining operation {} "+
                                                 "requires its operand to be solidified as it can not be evaluated "+
                                                 "lazily, presumably because it is inside an if statement or other "+
                                                 "syntactic context that determines the control flow of the structure "+
-                                                "generation logic.").format(repr(self),funcname)) from e
+                                                "generation logic.").format(repr(self),funcname))
 
         return do_now
 

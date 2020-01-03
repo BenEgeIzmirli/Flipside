@@ -41,7 +41,8 @@ class Node(LazyWrapper, metaclass=NodeMeta, globaltype=True):
             if isinstance(ret,Region):
                 print("merging into {}".format(repr(self)))
                 #self.remove()
-                self.merge(type(ret),ret.flip_args,ret.flip_kwargs)
+                #self.merge(type(ret),ret.flip_args,ret.flip_kwargs)
+                self.flip_with_merge(ret)
             else:
                 return ret
         return self.solidify()
@@ -70,6 +71,7 @@ class Node(LazyWrapper, metaclass=NodeMeta, globaltype=True):
         length = 0
         for child in self.parent_traversable.traverse(True):
             childmatch = child.data.match(dataobj[length:])
+            print(child,childmatch)
             if childmatch.length is None:
                 return None
             length += childmatch.length
@@ -131,32 +133,20 @@ class Node(LazyWrapper, metaclass=NodeMeta, globaltype=True):
             raise FailedNode(self.parent_traversable.full_name()) from e
         # raise FailedNode(failednode)
 
-    def merge(self,regionclass,flip_args=(),flip_kwargs={}):
-        if not isinstance(regionclass,type):
-            raise Exception("merge() takes a Region class definition, not an instantiated object.")
-        if not issubclass(regionclass,Region):
-            raise Exception("merge() requires a Region class definition as an argument.")
-
-        # if not self.parent_traversable.phantom and self.parent_traversable.is_leaf():
-        #     raise Exception("Failed to merge Region of type {} into node {} because it is a leaf node.".format(
-        #         regionclass.__name__,self.parent_traversable.full_name()))
-
-        # may need to subclass here... we'll see if anything goes wrong when I do it this way.
-        # UPDATE: yeah, stuff goes wrong if I do this without subclassing. The issue arises when
-        #    the user tries to merge a class definition that has previously been instantiated.
-        #    Because the .tree attribute is set inside the __new__ function of the Region class,
-        #    and because the __merge_predicate__ is only factored into the tree for merging at
-        #    that point, the __merge_predicate__ is never factored into the tree if the .tree
-        #    attribute is already set.
-        # UPDATE2: not sure about the comment above. Stay tuned.
-        # regionclass = type(regionclass.__name__,(regionclass,),{"__merge_predicate__":self.parent_traversable.full_name()})
-
+    def flip_with_merge(self,newvalue,matching_dataobj=None):
+        regionclass = type(newvalue)
         old_merge_predicate = regionclass.__merge_predicate__
-
-        regionclass.__merge_predicate__ = self.parent_traversable.full_name()
-        Bregion = regionclass(*flip_args,**flip_kwargs)
+        regionclass.__merge_predicate__ = self.parent_traversable
+        Bregion = regionclass(*newvalue.flip_args, **newvalue.flip_kwargs)
+        Bregion.matching_dataobj = matching_dataobj
         Bregion.generate()
-        B = Bregion.tree
+        regionclass.__merge_predicate__ = old_merge_predicate
+
+    def merge(self,region):
+        if not isinstance(region,Region):
+            raise Exception("merge() takes a Region instance")
+
+        B = region.tree
 
         # Merging B into A. For each node in B:
         #   1. If the B node exists already in A:
@@ -207,10 +197,6 @@ class Node(LazyWrapper, metaclass=NodeMeta, globaltype=True):
             # A node, and in branch 2 it does the action "Create the A node" specified in 2.1
             Anode = A[Btrav.full_name()]
             Bnode.expire(Anode)             # as in 1.1.1 and 2.2.1
-
-        # At this point, B should be fully merged into A.
-
-        regionclass.__merge_predicate__ = old_merge_predicate
 
     _show_expired_nodes = False
     def __repr__(self):
@@ -293,6 +279,7 @@ class Region(Types.FlipsideObject, globaltype=True):
     def __init__(self, *args, **kwargs):
         self.flip_args = args
         self.flip_kwargs = kwargs
+        # self.matching_dataobj = None
         self.initialize_tree()
         super().__init__()
 
@@ -351,16 +338,22 @@ class Region(Types.FlipsideObject, globaltype=True):
         node.data = newvalue
         node.solidified = {"length":False,"value":False}
         if isinstance(newvalue, Region):
-            node.merge(type(newvalue), newvalue.flip_args, newvalue.flip_kwargs)
+            node.flip_with_merge(newvalue)
         elif not isinstance(newvalue, Types.get_global_type("LazyClass")):
             raise Exception("Values must either be a Region object or a LazyClass object.")
+        #
+        # if self.matching_dataobj is not None:
+        #     matchobj = self.match(self.matching_dataobj,node)
+        #
+
         return node
 
     def initialize_tree(self):
         self.solidified = [False]
-        self.tree = self.traversable_class()
         if self.__merge_predicate__ is not None:
-            self.tree = self.tree[self.__merge_predicate__]
+            self.tree = self.__merge_predicate__
+        else:
+            self.tree = self.traversable_class()
         self.base = self.tree
 
     def do_flip(self,mangle=False):
@@ -377,7 +370,7 @@ class Region(Types.FlipsideObject, globaltype=True):
     def flip(self,*args,**kwargs):
         raise NotImplementedError()
 
-    def match(self,bytesobj):
+    def match(self,bytesobj,node=None):
         d = Data()
         d.add(bytesobj)
 
@@ -386,12 +379,14 @@ class Region(Types.FlipsideObject, globaltype=True):
             node = child.data
             node._force_matching_mode = True
 
-        ret = self["/"].match(d)
+        if node is None:
+            node = self["/"]
+        ret = node.match(d)
 
         # disable forced matching mode on all Node objects in this tree
         for child in self.tree.traverse(True):
             node = child.data
-            node._force_matching_mode = True
+            node._force_matching_mode = False
 
         return ret
 
