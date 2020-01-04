@@ -40,7 +40,7 @@ class Node(LazyWrapper, metaclass=NodeMeta, globaltype=True):
             # This allows the merging of subregions when a Conditional object
             # returns a Region object
             if isinstance(ret,Region):
-                self.flip_with_merge(ret)
+                self.merge(ret)
             else:
                 return ret
         ret = self.solidify()
@@ -130,7 +130,7 @@ class Node(LazyWrapper, metaclass=NodeMeta, globaltype=True):
             raise FailedNode(self.parent_traversable.full_name()) from e
         # raise FailedNode(failednode)
 
-    def flip_with_merge(self,newvalue,matching_dataobj=None):
+    def merge(self, newvalue):
         regionclass = type(newvalue)
         old_merge_predicate = regionclass.__merge_predicate__
         regionclass.__merge_predicate__ = self.parent_traversable
@@ -138,7 +138,7 @@ class Node(LazyWrapper, metaclass=NodeMeta, globaltype=True):
         Bregion.generate()
         regionclass.__merge_predicate__ = old_merge_predicate
 
-    def merge(self,region):
+    def merge_two_independent_regions(self, region):
         if not isinstance(region,Region):
             raise Exception("merge() takes a Region instance")
 
@@ -334,7 +334,7 @@ class Region(Types.FlipsideObject, globaltype=True):
         node.data = newvalue
         node.solidified = {"length":False,"value":False}
         if isinstance(newvalue, Region):
-            node.flip_with_merge(newvalue)
+            node.merge(newvalue)
         elif not isinstance(newvalue, Types.get_global_type("LazyClass")):
             raise Exception("Values must either be a Region object or a LazyClass object.")
         #
