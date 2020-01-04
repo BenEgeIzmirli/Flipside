@@ -226,11 +226,7 @@ class TestRegion(TestCase):
                 self["c"] = UInt(8,11)
         r = A()
         r.generate()
-        print("hello 1")
-        print(r.tree.display(show_phantom=True))
-        r["b"].merge(B)
-        print("hello 2")
-        print(r.tree.display(show_phantom=True))
+        r["b"].merge(B())
         self.assertEqual(r.dataobj.tobytes(),b"\x05\x00\x0b\x00")
 
         # Test 2.3
@@ -239,7 +235,7 @@ class TestRegion(TestCase):
                 self["d"] = UInt(8, 11)
         r = A()
         r.generate()
-        r["b"].merge(B)
+        r["b"].merge(B())
         self.assertEqual(r.dataobj.tobytes(),b"\x05\x00\x07\x00\x0b")
 
     def test_node_removal(self):
