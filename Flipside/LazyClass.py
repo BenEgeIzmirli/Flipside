@@ -182,7 +182,6 @@ class LazyClassMeta(Types.FlipsideType, globaltype=True):
         varspec = attrs["varspec"]
 
         for argname,arg in varspec.items():
-            #print(name,argname,type(arg))
             attrs[argname] = property(mcs.give_getter(argname), mcs.give_setter(argname))
             # we need to manually assign the default values so that they
             # can be accessed before their value is explicitly assigned.
@@ -225,8 +224,7 @@ class LazyClassMeta(Types.FlipsideType, globaltype=True):
     def do_lazy_operation(mcs, funcname):
         def lazy_do(self, *args):
             if self.solidified["value"]:
-                self._value = mcs.do_constraining_operation(funcname)(self, *args)
-                return self
+                return mcs.do_constraining_operation(funcname)(self, *args)
             return Op(self, funcname, *args)
 
         return lazy_do

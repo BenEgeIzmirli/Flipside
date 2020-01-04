@@ -26,6 +26,7 @@ class NodeMeta(LazyClassMeta, globaltype=True):
             return op
         return lazy_do_iop
 
+
 class Node(LazyWrapper, metaclass=NodeMeta, globaltype=True):
 
     parent_traversable = Parameter()
@@ -39,13 +40,11 @@ class Node(LazyWrapper, metaclass=NodeMeta, globaltype=True):
             # This allows the merging of subregions when a Conditional object
             # returns a Region object
             if isinstance(ret,Region):
-                print("merging into {}".format(repr(self)))
-                #self.remove()
-                #self.merge(type(ret),ret.flip_args,ret.flip_kwargs)
                 self.flip_with_merge(ret)
             else:
                 return ret
-        return self.solidify()
+        ret = self.solidify()
+        return ret
 
     def bitlength(self):
         if self.parent_traversable.is_leaf() or self.expired:
@@ -71,7 +70,6 @@ class Node(LazyWrapper, metaclass=NodeMeta, globaltype=True):
         length = 0
         for child in self.parent_traversable.traverse(True):
             childmatch = child.data.match(dataobj[length:])
-            print(child,childmatch)
             if childmatch.length is None:
                 return None
             length += childmatch.length
@@ -106,13 +104,12 @@ class Node(LazyWrapper, metaclass=NodeMeta, globaltype=True):
     @property
     def value(self):
         try:
-            return super()._getvalue()
+            ret = super()._getvalue()
+            return ret
         except FailedNode as e:
             raise FailedNode(str(e)) from e
-            # failednode = str(e)
         except Exception as e:
             raise FailedNode(self.parent_traversable.full_name()) from e
-        # raise FailedNode(failednode)
 
     def remove(self):
         for child in self.parent_traversable.children(False):
@@ -138,7 +135,6 @@ class Node(LazyWrapper, metaclass=NodeMeta, globaltype=True):
         old_merge_predicate = regionclass.__merge_predicate__
         regionclass.__merge_predicate__ = self.parent_traversable
         Bregion = regionclass(*newvalue.flip_args, **newvalue.flip_kwargs)
-        Bregion.matching_dataobj = matching_dataobj
         Bregion.generate()
         regionclass.__merge_predicate__ = old_merge_predicate
 
@@ -509,7 +505,10 @@ class Region(Types.FlipsideObject, globaltype=True):
         for travobj in base.traverse(True):
             node = travobj.data
             if travobj.is_leaf():
-                ret.add(node)
+                try:
+                    ret.add(node)
+                except Exception as e:
+                    raise FailedNode(travobj.full_name()) from e
         self.solidified[0] = True
         return ret
     dataobj = property(fget=_getdataobj)
