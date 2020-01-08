@@ -285,7 +285,7 @@ class TestRegion(TestCase):
                 self["b"] = ThenRegion() if self["a"]<2 else ElseRegion()
         class ThenRegion(Region):
             def flip(self):
-                self["c"] = UInt(8,0xa) if self["a"]==0 else UInt(8,0xb)
+                self["c"] = UInt(8,0xa) if self["/a"]==0 else UInt(8,0xb)
         class ElseRegion(Region):
             def flip(self):
                 self["c"] = UInt(8,0xc)
@@ -314,7 +314,6 @@ class TestRegion(TestCase):
                 self["b"] = RandomAscii(self["a"])
 
         r = MyRegion()
-        r.generate()
         parseresult = r.parse(b"\x02AB")
         self.assertEqual(parseresult["a"].data,2)
         self.assertEqual(parseresult["b"].data,b"AB")
@@ -330,7 +329,6 @@ class TestRegion(TestCase):
                 self["c"] = RandomAscii(5)
 
         r = MyRegion()
-        r.generate()
         match = r.match(b"\x05\x07AAAAA\x69\x69")
         self.assertIsNotNone(match.length)
         match = r.match(b"\x03\x07AAAAA\x69\x69")
@@ -348,7 +346,6 @@ class TestRegion(TestCase):
                 self["b"] = RandomAscii(self["a"])
 
         r = MyRegion()
-        r.generate()
         match = r.match(b"\x03ABCD")
         #print(match.length)
         self.assertEqual(match.matched_dataobj.tobytes(),b"\x03ABC")
@@ -503,8 +500,5 @@ class TestRegion(TestCase):
                 self["c"] = UInt(8,0xc)
 
         r = MyRegion()
-        r.generate()
-        print(r.tree.display())
         parseresult = r.parse(b"\x00\x0a")
-        print(parseresult.display())
         self.assertEqual(parseresult["b/c"].data,0xa)

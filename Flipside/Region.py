@@ -370,25 +370,57 @@ class Region(Types.FlipsideObject, globaltype=True):
     def flip(self,*args,**kwargs):
         raise NotImplementedError()
 
-    def match(self,bytesobj,node=None):
+    def match(self,bytesobj,topnode=None):
         d = Data()
         d.add(bytesobj)
 
+        if topnode is None:
+            topnode = self["/"]
+
         # enable forced matching mode on all Node objects in this tree
-        for child in self.tree.traverse(True):
+        for child in topnode.parent_traversable.traverse(True):
             node = child.data
             node._force_matching_mode = True
 
-        if node is None:
-            node = self["/"]
-        ret = node.match(d)
+        ret = topnode.match(d)
 
         # disable forced matching mode on all Node objects in this tree
-        for child in self.tree.traverse(True):
+        for child in topnode.parent_traversable.traverse(True):
             node = child.data
             node._force_matching_mode = False
 
         return ret
+
+    # the do_match interface will need to be replaced with two functions, match_consume
+    # and match_validate. The reason for this is that forward references in matching mode
+    # are a needed use case, e.g.:
+    #
+    #   class MySubRegion(Region):
+    #       def flip(self):
+    #           self["title"] = RandomAscii(5)
+    #           self["blah"] = UInt(8)
+    #   class MyRegion(Region):
+    #       def flip(self):
+    #           # todo: implement Count function
+    #           self["count"] = UInt(8,5)
+    #           # todo: implement this generator-based syntax element model
+    #           for i in range(self["count"].value):
+    #              self["subregion:"] = MySubRegion()
+    #
+    #   class MySubRegion(Region):
+    #       def flip(self):
+    #           self["title"] = RandomAscii(5)
+    #           self["blah"] = UInt(8)
+    #   class MyRegion(Region):
+    #       def flip(self):
+    #           # todo: implement Count function
+    #           self["count"] = UInt(8,Count(self["subregion"]))
+    #           # todo: implement this generator-based syntax element model
+    #           for i in self.STAR(5):  # any number when parsing, about 5 when generating
+    #              self["subregion:"] = MySubRegion()
+    # todo: add this as a test case
+    # If we are to consume 8 bits for the "count" element when parsing this structure, it
+    # is evident that we need separate functions to consume the data and to validate the data.
 
     def parse(self,bytesobj):
         matchresult = self.match(bytesobj)
