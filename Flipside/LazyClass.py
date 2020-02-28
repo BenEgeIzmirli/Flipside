@@ -7,7 +7,7 @@ from Flipside.InstanceVariables import *
 from Flipside.Stats import *
 from collections import OrderedDict
 
-class LazyClassMeta(Types.FlipsideType, globaltype=True):
+class ManagedParameterClassMeta(Types.FlipsideType, globaltype=True):
 
     # This makes it so that the "params" parameter of the parent class
     # is propagated in the "attrs" parameter of the metaclasses, unless
@@ -95,6 +95,83 @@ class LazyClassMeta(Types.FlipsideType, globaltype=True):
             new_attrs["varspec"] = bases[0].varspec.deepcopy() if hasattr(bases[0], "varspec") else Varspec()
         return new_attrs
 
+    def __new__(mcs, name, bases, attrs,**kwargs):
+        mcs._do___new___stuff(mcs,name,bases,attrs,**kwargs)
+        return Types.FlipsideType.__new__(mcs, name, bases, attrs,**kwargs)
+
+    @staticmethod
+    def _do___new___stuff(mcs,name,bases,attrs,**kwargs):
+        mcs.consume_parameters(attrs)
+
+        varspec = attrs["varspec"]
+
+        for argname,arg in varspec.items():
+            # we need to manually assign the default values so that they
+            # can be accessed before their value is explicitly assigned.
+            if arg.has_default_value():
+                attrs["_"+argname] = arg.default
+
+    @classmethod
+    def consume_parameters(mcs, attrs):
+        argspec = attrs["argspec"]
+        varspec = attrs["varspec"]
+
+        remove = []
+        for attrname,attr in attrs.items():
+            if not isinstance(attr, Types.get_global_type("InstanceVariable")):
+                continue
+            varspec[attrname] = attr
+            if type(attr) in [Types.get_global_type("Parameter"),Types.get_global_type("ConfigParameter")]:
+                argspec[attrname] = attr
+            remove.append(attrname)
+        for r in remove:
+            del attrs[r]
+
+        # Reorganize the argspec so that the ConfigParameter objects are all at the end
+        reorder = [
+            attrname for attrname,paramobj in argspec.items()
+            if isinstance(paramobj, Types.get_global_type("ConfigParameter"))
+        ]
+        for attrname in reorder:
+            argspec.move_to_end(attrname)
+
+class ManagedParameterClass(Types.Deepcopiable, metaclass=ManagedParameterClassMeta, globaltype=True):
+    def deepcopy(self):
+        args = [getattr(self, "_"+argname) for argname in self.argspec.args]
+        kwargs = [(argname,getattr(self, "_"+argname)) for argname,v in self.argspec.kwargs.items()]
+        args = [arg.deepcopy() if isinstance(arg, Types.get_global_type("Deepcopiable")) else arg for arg in args]
+        kwargs = {name:(v.deepcopy() if isinstance(v, Types.get_global_type("Deepcopiable")) else v) for name, v in kwargs}
+        return self.__class__(*args,**kwargs)
+
+    def __repr__(self):
+        args = self.display_args
+        kwargs = self.display_kwargs
+        argstring = ",".join(["{}".format(value) for value in args])
+        kwargstring = ",".join(["{}={}".format(key, value) for key, value in kwargs.items()])
+        ret = "{}({})".format(self.__class__.__name__.rstrip("_"),
+                              ",".join(list(filter(None, [argstring, kwargstring]))))
+        return ret
+
+class LazyClassMeta(ManagedParameterClassMeta, globaltype=True):
+
+    def __new__(mcs,name,bases,attrs,**kwargs):
+
+        ManagedParameterClassMeta._do___new___stuff(mcs,name,bases,attrs,**kwargs)
+
+        varspec = attrs["varspec"]
+
+        for argname,arg in varspec.items():
+            attrs[argname] = property(mcs.give_getter(argname), mcs.give_setter(argname))
+
+        for attrname in LAZY_METHODS:
+            if attrname not in attrs:
+                attrs[attrname] = mcs.do_lazy_operation(attrname)
+        for attrname in CONSTRAINING_METHODS:
+            if attrname not in attrs:
+                attrs[attrname] = mcs.do_constraining_operation(attrname)
+
+        return Types.FlipsideType.__new__(mcs,name,bases,attrs,**kwargs)
+    
     @staticmethod
     def give_getter(attrname):
         _attrname = "_{}".format(attrname)
@@ -176,51 +253,6 @@ class LazyClassMeta(Types.FlipsideType, globaltype=True):
 
         return setter
 
-    def __new__(mcs, name, bases, attrs,**kwargs):
-        mcs.consume_parameters(attrs)
-
-        varspec = attrs["varspec"]
-
-        for argname,arg in varspec.items():
-            #print(name,argname,type(arg))
-            attrs[argname] = property(mcs.give_getter(argname), mcs.give_setter(argname))
-            # we need to manually assign the default values so that they
-            # can be accessed before their value is explicitly assigned.
-            if arg.has_default_value():
-                attrs["_"+argname] = arg.default
-
-        for attrname in LAZY_METHODS:
-            if attrname not in attrs:
-                attrs[attrname] = mcs.do_lazy_operation(attrname)
-        for attrname in CONSTRAINING_METHODS:
-            if attrname not in attrs:
-                attrs[attrname] = mcs.do_constraining_operation(attrname)
-        return super().__new__(mcs, name, bases, attrs,**kwargs)
-
-    @classmethod
-    def consume_parameters(mcs, attrs):
-        argspec = attrs["argspec"]
-        varspec = attrs["varspec"]
-
-        remove = []
-        for attrname,attr in attrs.items():
-            if not isinstance(attr, Types.get_global_type("InstanceVariable")):
-                continue
-            varspec[attrname] = attr
-            if type(attr) in [Types.get_global_type("Parameter"),Types.get_global_type("ConfigParameter")]:
-                argspec[attrname] = attr
-            remove.append(attrname)
-        for r in remove:
-            del attrs[r]
-
-        # Reorganize the argspec so that the ConfigParameter objects are all at the end
-        reorder = [
-            attrname for attrname,paramobj in argspec.items()
-            if isinstance(paramobj, Types.get_global_type("ConfigParameter"))
-        ]
-        for attrname in reorder:
-            argspec.move_to_end(attrname)
-
     @classmethod
     def do_lazy_operation(mcs, funcname):
         def lazy_do(self, *args):
@@ -247,7 +279,7 @@ class LazyClassMeta(Types.FlipsideType, globaltype=True):
         return do_now
 
 
-class LazyClass(Types.Deepcopiable, metaclass=LazyClassMeta, globaltype=True):
+class LazyClass(ManagedParameterClass, metaclass=LazyClassMeta, globaltype=True):
 
     def __new__(cls,*args,**kwargs):
         return object.__new__(cls)
@@ -312,13 +344,6 @@ class LazyClass(Types.Deepcopiable, metaclass=LazyClassMeta, globaltype=True):
                 else:
                     raise Exception("Argument {} does not have a default value, and was not assigned a value".format(argname))
 
-    def deepcopy(self):
-        args = [getattr(self, "_"+argname) for argname in self.argspec.args]
-        kwargs = [(argname,getattr(self, "_"+argname)) for argname,v in self.argspec.kwargs.items()]
-        args = [arg.deepcopy() if isinstance(arg, Types.get_global_type("Deepcopiable")) else arg for arg in args]
-        kwargs = {name:(v.deepcopy() if isinstance(v, Types.get_global_type("Deepcopiable")) else v) for name, v in kwargs}
-        return self.__class__(*args,**kwargs)
-
     def _getvalue(self):
         if self._matching_mode or self._force_matching_mode:
             if self._match is None:
@@ -376,19 +401,8 @@ class LazyClass(Types.Deepcopiable, metaclass=LazyClassMeta, globaltype=True):
         self._matching_mode = False
         return Match(dataobj, matchlength)
 
-    def _recursive_check_if_dependency_domain_is_matched(self,dependency_domain):
-        deps = list(self.dependencies[dependency_domain].values())
-        if not len(deps):
-            return self._match is not None
-
-
     def __repr__(self):
-        args = self.display_args
-        kwargs = self.display_kwargs
-        argstring = ",".join(["{}".format(value) for value in args])
-        kwargstring = ",".join(["{}={}".format(key, value) for key, value in kwargs.items()])
-        ret = "{}({})".format(self.__class__.__name__.rstrip("_"),
-                              ",".join(list(filter(None, [argstring, kwargstring]))))
+        ret = super().__repr__()
         if self._value != None:
             if hasattr(self._value, "__iter__"):
                 if len(self._value) > 10:
@@ -398,6 +412,11 @@ class LazyClass(Types.Deepcopiable, metaclass=LazyClassMeta, globaltype=True):
             else:
                 ret += " [{}]".format(self._value)
         return ret
+
+    def _recursive_check_if_dependency_domain_is_matched(self,dependency_domain):
+        deps = list(self.dependencies[dependency_domain].values())
+        if not len(deps):
+            return self._match is not None
 
     def traverse(self):
         yield self
