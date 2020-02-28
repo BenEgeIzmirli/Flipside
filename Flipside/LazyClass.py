@@ -106,10 +106,37 @@ class ManagedParameterClassMeta(Types.FlipsideType, globaltype=True):
         varspec = attrs["varspec"]
 
         for argname,arg in varspec.items():
+            attrs[argname] = property(mcs.give_getter(argname), mcs.give_setter(argname))
             # we need to manually assign the default values so that they
             # can be accessed before their value is explicitly assigned.
             if arg.has_default_value():
                 attrs["_"+argname] = arg.default
+
+    @staticmethod
+    def give_getter(attrname):
+        _attrname = "_{}".format(attrname)
+
+        def getter(self):
+            ret = getattr(self, _attrname)
+            if not self.varspec[attrname].validate(ret):
+                raise Exception("Variable {} resolved to a value with type {}, which is illegal according to the typing schema.".format(
+                    attrname,type(ret)
+                ))
+            return ret
+        return getter
+
+    @staticmethod
+    def give_setter(attrname):
+        _attrname = "_{}".format(attrname)
+
+        def setter(self, newval):
+            if not self.varspec[attrname].validate(newval):
+                raise Exception("Parameter {} specified as a value with type {}, which is illegal according to the typing schema.".format(
+                    attrname,type(newval)
+                ))
+            setattr(self, _attrname, newval)
+
+        return setter
 
     @classmethod
     def consume_parameters(mcs, attrs):
@@ -158,11 +185,6 @@ class LazyClassMeta(ManagedParameterClassMeta, globaltype=True):
 
         ManagedParameterClassMeta._do___new___stuff(mcs,name,bases,attrs,**kwargs)
 
-        varspec = attrs["varspec"]
-
-        for argname,arg in varspec.items():
-            attrs[argname] = property(mcs.give_getter(argname), mcs.give_setter(argname))
-
         for attrname in LAZY_METHODS:
             if attrname not in attrs:
                 attrs[attrname] = mcs.do_lazy_operation(attrname)
@@ -171,7 +193,7 @@ class LazyClassMeta(ManagedParameterClassMeta, globaltype=True):
                 attrs[attrname] = mcs.do_constraining_operation(attrname)
 
         return Types.FlipsideType.__new__(mcs,name,bases,attrs,**kwargs)
-    
+
     @staticmethod
     def give_getter(attrname):
         _attrname = "_{}".format(attrname)

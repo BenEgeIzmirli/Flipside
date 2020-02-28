@@ -27,10 +27,13 @@ class Varspec(OrderedDict, Types.Deepcopiable, globaltype=True):
 class _NoDefault:
     pass
 
+# These cannot be passed to a ManagedParameterClass object through the constructor, they are simply
+# managed instance variables that will be enumerated in the varspec (and so can be lazy), but not in
+# the argspec.
 class InstanceVariable(Types.FlipsideObject, globaltype=True):
     def __init__(self,
                  default=_NoDefault,
-                 value_affects=["length","value"],
+                 value_affects=["length","value"], # only relevant for LazyClass within the Flipside framework.
                  typing=None,
                  validation_callback=None):
         self.default = default
@@ -65,6 +68,7 @@ class InstanceVariable(Types.FlipsideObject, globaltype=True):
             return True
         return type(obj) in self.typing
 
+# These can be passed to a ManagedParameterClass object through the constructor.
 class Parameter(InstanceVariable, globaltype=True):
     def __init__(self,
                  default=_NoDefault,
