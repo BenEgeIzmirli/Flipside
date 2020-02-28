@@ -1,4 +1,3 @@
-from random import random
 import numpy as np
 
 # This is a very specialized function that addresses the following problem:

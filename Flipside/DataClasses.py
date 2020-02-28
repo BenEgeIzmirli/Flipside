@@ -1,6 +1,6 @@
 from Flipside.LazyClass import *
 from Flipside.Exceptions import EmptyNodeError
-from random import betavariate
+import random
 #from Flipside.Config import Config
 from Flipside.UnicodeSubstitutions import *
 from Flipside.Stats import *
@@ -85,7 +85,7 @@ class IntegerAbstract(Number, baseclass=True):
     INTEGER_STRICTNESS = StrictnessConfigParameter()
 
     def _randint(self, lower, upper):
-        return self._basetype(betavariate(*self._beta_coefficients()) * (upper - lower + 1)) + lower
+        return self._basetype(random.betavariate(*self._beta_coefficients()) * (upper - lower + 1)) + lower
 
     def new_value(self):
         self.validate()
