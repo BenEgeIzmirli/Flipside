@@ -31,3 +31,6 @@ class TypingConflictException(Exception):
 
 class ValidationCallbackFailureException(Exception):
     pass
+
+class ParseFailedException(Exception):
+    pass
