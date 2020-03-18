@@ -34,3 +34,6 @@ class ValidationCallbackFailureException(Exception):
 
 class ParseFailedException(Exception):
     pass
+
+class NonterminalEnumerationException(Exception):
+    pass

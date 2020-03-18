@@ -199,6 +199,10 @@ class Region(Types.FlipsideObject, globaltype=True):
     #           #       - figure out how to make it behave differently in parsing vs generation mode
     #           for i in self.STAR(5):  # any number when parsing, about 5 when generating
     #              self["subregion:"] = MySubRegion()
+    #           # todo: to percolate a parsing failure up to this syntax element and cancel the loop:
+    #           #       - in the failed node, percolate up to the root node
+    #           #       - in the root node, keep a stack of nonterminal syntax generators
+    #           #       - signal the top generator to stop immediately, and remove it from the stack
     # todo: add this as a test case
     # If we are to consume 8 bits for the "count" element when parsing this structure, it
     # is evident that we need separate functions to consume the data and to validate the data.

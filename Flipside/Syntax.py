@@ -1,3 +1,7 @@
+import numpy
+from Flipside.Exceptions import NonterminalEnumerationException
+
+
 # This file contains syntax elements that can be passed as arguments to certain
 # DataClass objects. For instance, instead of specifying SInt(8,-(2**7),0)
 # (indicating a signed 8-bit integer with a value of 0 or less), one can instead
@@ -17,13 +21,25 @@
 #         def __str__(mcs):
 #             return mcs.__name__
 #     class MAXVAL(metaclass=MAXVALtype):
+#         def __init__(self,rootnode=None):
+#             self.rootnode = rootnode
 #         def __repr__(self):
 #             return self.__name__
 #         def __str__(self):
 #             return self.__name__
-def make_syntax_classes(name):
+#         def __iter__(self):
+#             # iterable function definition here
+
+iter_funcdefs = {}
+
+def make_syntax_classes(name, iterfunc=None):
     namefunc = lambda self: self.__name__
-    attrs = {"__str__":namefunc,"__repr__":namefunc}
+
+    def __init__(self, rootnode=None):
+        self.rootnode = rootnode
+    attrs = {"__init__":__init__,"__str__":namefunc,"__repr__":namefunc}
+    if iterfunc is not None:
+        attrs = {**attrs,"__iter__":iterfunc}
     metacls = type(name+"type",(type,),attrs)
     cls = metacls(name,(),attrs)
     return (cls,metacls)
@@ -31,6 +47,44 @@ def make_syntax_classes(name):
 
 MAXVAL,MAXVALtype = make_syntax_classes("MAXVAL")
 MINVAL,MINVALtype = make_syntax_classes("MINVAL")
-STAR,STARtype = make_syntax_classes("STAR")
-PLUS,PLUStype = make_syntax_classes("PLUS")
+
+def _stariter(self,avgval):
+    if avgval < 0:
+        raise NonterminalEnumerationException("Cannot have a negative number of iterations on this STAR element.")
+    self._iterct = 0
+    if self._matching_mode:
+        while True:
+            yield self._iterct
+            self._iterct += 1
+    else:
+        # If the user specifies STAR(0), they don't want this field generated, but they want it to be able to be matched for.
+        if avgval > 0:
+            # With this technique, the mean will always be avgval.
+            shape,scale = numpy.sqrt(avgval*10),numpy.sqrt(avgval/10)
+            maxiter = int(numpy.random.gamma(shape,scale))
+            for i in range(maxiter):
+                yield i
+
+STAR,STARtype = make_syntax_classes("STAR",_stariter)
+
+def _plusiter(self,avgval):
+    if avgval < 1:
+        raise NonterminalEnumerationException("Cannot have a negative or zero number of iterations on this PLUS element.")
+    self._iterct = 1
+    if self._matching_mode:
+        while True:
+            yield self._iterct
+            self._iterct += 1
+    else:
+        # If the user specifies PLUS(1), they only ever want this field generated once.
+        if avgval == 1:
+            yield 1
+        else:
+            # With this technique, the mean will always be avgval.
+            shape,scale = numpy.sqrt((avgval-1)*10),numpy.sqrt((avgval-1)/10)
+            maxiter = int(numpy.random.gamma(shape,scale)+1)
+            for i in range(1,maxiter+1):
+                yield i
+
+PLUS,PLUStype = make_syntax_classes("PLUS",_plusiter)
 QMARK,QMARKtype = make_syntax_classes("QMARK")
