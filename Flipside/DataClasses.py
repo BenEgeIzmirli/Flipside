@@ -302,6 +302,7 @@ class String(Bytes, inherit_parameters=False, evaluate=True):
     def new_value(self):
         # todo: look into creating a per-class initialization function
         self.mangled_string = self.s
+        # todo: make self.mangled_bytes an InstanceVariable
         mangled_bytes = self.convert_to_bytes()
         self.mangled_bytes = mangled_bytes
         return mangled_bytes
@@ -652,37 +653,30 @@ class Len(LazyWrapper):
     def new_value(self):
         return self._target.length
 
-# class Conditional(LazyWrapper):
-#     pass
-#
-# class If(Conditional):
-#     condition = Parameter(value_affects=["length","value"],)
-#
-#     # This should either be DataClass or Region typed. But, I can't specify Region in the
-#     # typing schema because I can't import from the DataClass.Region namespace. This should
-#     # be addressed by allowing arbitrary functions in the typing schema
-#     thenclause = Parameter(value_affects=["length","value"],)
-#     elseclause = Parameter(default=None,value_affects=["length","value"],)
-#
-#     def new_value(self):
-#         if self.condition:
-#             return self.thenclause
-#         else:
-#             if self.elseclause is not None:
-#                 return self.elseclause
-#             return b''
-#
-#     def bitlength(self):
-#         if self.condition:
-#             return self._thenclause.length
-#         if self._elseclause is not None:
-#             return self._elseclause.length
-#         return 0
+# todo: create unit tests for this
+class Count(UInt,inherit_parameters=False,evaluate=True):
+    nodetocount = Parameter(
+        typing=[Types.get_global_type("Node")]
+    )
 
-# class Switch(DataClass):
-#     input = Parameter(value_affects_length=True)
-#
-#     cases = Parameter()
+    count = InstanceVariable(typing=[int])
+
+    def typecast_to_super(self):
+        self.bitnum = 64 # should be enough, for sure.
+        self.lower = self.count
+
+    def new_value(self):
+        node = self.nodetocount
+        if node.expired:
+            node = node.data
+        if node.is_leaf():
+            self.count = 1
+        else:
+            self.count = len(node.parent_traversable.children())
+
+        # todo: look into potentially removing this typecast_to_super call
+        self.typecast_to_super()
+        return super().new_value()
 
 
 

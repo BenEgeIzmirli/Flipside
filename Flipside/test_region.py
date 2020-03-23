@@ -314,6 +314,7 @@ class TestRegion(TestCase):
                 self["b"] = RandomAscii(self["a"])
 
         r = MyRegion()
+        r.generate()
         parseresult = r.parse(b"\x02AB")
         self.assertEqual(parseresult["a"].data,2)
         self.assertEqual(parseresult["b"].data,b"AB")
@@ -329,9 +330,11 @@ class TestRegion(TestCase):
                 self["c"] = RandomAscii(5)
 
         r = MyRegion()
+        r.generate()
         match = r.match(b"\x05\x07AAAAA\x69\x69")
         self.assertIsNotNone(match.length)
         match = r.match(b"\x03\x07AAAAA\x69\x69")
+        print(match)
         self.assertIsNone(match.length)
         match = r.match(b"\x05\x09AAAAA\x69\x69")
         self.assertIsNone(match.length)
@@ -346,6 +349,7 @@ class TestRegion(TestCase):
                 self["b"] = RandomAscii(self["a"])
 
         r = MyRegion()
+        r.generate()
         match = r.match(b"\x03ABCD")
         #print(match.length)
         self.assertEqual(match.matched_dataobj.tobytes(),b"\x03ABC")
@@ -500,5 +504,45 @@ class TestRegion(TestCase):
                 self["c"] = UInt(8,0xc)
 
         r = MyRegion()
+        r.generate()
         parseresult = r.parse(b"\x00\x0a")
         self.assertEqual(parseresult["b/c"].data,0xa)
+
+    def test_generate_from_nonterminal_syntax_elements(self):
+        class MySubRegion(Region):
+            def flip(self):
+                self["title"] = RandomAscii(5)
+                self["blah"] = UInt(8)
+        class MyRegion(Region):
+            def flip(self):
+                # todo: implement Count function
+                self["count"] = UInt(8,Count(self["subregion"]))
+                for i in self.STAR(5):  # any number when parsing, about 5 when generating
+                   self["subregion:"] = MySubRegion()
+
+        # todo: finish this test case
+        # todo: get the syntax elements implemented in Region and Node, and have the Region attributes point to the Node attributes
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

@@ -1,5 +1,6 @@
 import numpy
 from Flipside.Exceptions import NonterminalEnumerationException
+from Flipside.Types import FlipsideType
 
 
 # This file contains syntax elements that can be passed as arguments to certain
@@ -35,12 +36,12 @@ iter_funcdefs = {}
 def make_syntax_classes(name, iterfunc=None):
     namefunc = lambda self: self.__name__
 
-    def __init__(self, rootnode=None):
+    def initfunc(self, *args, rootnode=None, **kwargs):
         self.rootnode = rootnode
-    attrs = {"__init__":__init__,"__str__":namefunc,"__repr__":namefunc}
+    attrs = {"__init__":initfunc,"__str__":namefunc,"__repr__":namefunc}
     if iterfunc is not None:
-        attrs = {**attrs,"__iter__":iterfunc}
-    metacls = type(name+"type",(type,),attrs)
+        attrs["__iter__"] = iterfunc
+    metacls = type(name+"type",(FlipsideType,),attrs)
     cls = metacls(name,(),attrs)
     return (cls,metacls)
 
@@ -88,3 +89,4 @@ def _plusiter(self,avgval):
 
 PLUS,PLUStype = make_syntax_classes("PLUS",_plusiter)
 QMARK,QMARKtype = make_syntax_classes("QMARK")
+

@@ -66,7 +66,6 @@ class Node(LazyWrapper, metaclass=NodeMeta, globaltype=True):
         length = 0
         for child in self.parent_traversable.traverse(True):
             childmatch = child.data.match(dataobj[length:])
-            print(child,childmatch)
             if childmatch.length is None:
                 return None
             length += childmatch.length

@@ -3,9 +3,16 @@ import builtins
 
 _global_typedict = {} if "_global_typedict" not in dir(builtins) else builtins._global_typedict
 
+class TypePromise:
+    def __init__(self,typename):
+        self.typename = typename
+    def resolve(self):
+        return get_global_type(self.typename)
+
 def get_global_type(typename):
     if typename not in _global_typedict:
-        raise TypeNotFoundException("The framework does not have the {} type registered".format(typename))
+        return TypePromise(typename)
+        #raise TypeNotFoundException("The framework does not have the {} type registered".format(typename))
     return _global_typedict[typename]
 
 class _FlipsideMetaclass(type):

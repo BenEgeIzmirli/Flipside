@@ -66,6 +66,10 @@ class InstanceVariable(Types.FlipsideObject, globaltype=True):
             return True
         if not self.typing:
             return True
+        for i in range(len(self.typing)):
+            typ = self.typing[i]
+            if isinstance(typ,Types.TypePromise):
+                self.typing[i] = typ.resolve()
         return type(obj) in self.typing
 
 # These can be passed to a ManagedParameterClass object through the constructor.
