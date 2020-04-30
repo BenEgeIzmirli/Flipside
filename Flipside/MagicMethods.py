@@ -40,7 +40,7 @@ magic_methods = {
     "__annotations__" : None,
     "__await__" : None,
     "__bases__" : None,
-    "__bool__" : True,              # if region:
+    "__bool__" : True,              # if obj:
     "__bytes__" : False,
     "__call__" : None,
     "__ceil__" : False,
@@ -49,7 +49,7 @@ magic_methods = {
     "__closure__" : None,
     "__code__" : None,
     "__complex__" : False,
-    "__contains__" : True,          # if region in ... :
+    "__contains__" : True,          # if obj in ... :
     "__defaults__" : None,
     "__del__" : None,
     "__delattr__" : None,
@@ -60,7 +60,7 @@ magic_methods = {
     "__divmod__" : False,
     "__doc__" : None,
     "__enter__" : None,
-    "__eq__" : True,                # if region == ... :
+    "__eq__" : True,                # if obj == ... :
     "__exit__" : None,
     "__file__" : None,
     "__float__" : False,
@@ -84,7 +84,7 @@ magic_methods = {
     "__imod__" : False,
     "__import__" : None,
     "__imul__" : False,
-    "__index__" : True,             # for i in range(region):
+    "__index__" : True,             # for i in range(obj):
     "__init__" : None,
     "__instancecheck__" : None,
     "__int__" : False,
@@ -149,12 +149,12 @@ magic_methods = {
 }
 
 CONSTRAINING_METHODS = [
-    "__bool__",              # if region:
-    "__contains__",          # if region in ... :
-    # "__eq__",                # if region == ... :
+    "__bool__",              # if obj:
+    "__contains__",          # if obj in ... :
+    # "__eq__",                # if obj == ... :
     # "__ge__",
     # "__gt__",
-    "__index__",             # for i in range(region):
+    "__index__",             # for i in range(obj):
     # "__le__",
     # "__lt__",
     # "__ne__"

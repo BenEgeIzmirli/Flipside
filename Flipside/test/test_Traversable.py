@@ -1,5 +1,5 @@
 from unittest import TestCase
-from Flipside.Traversable import Traversable
+from Flipside.Traversable import *
 
 class TestTraversable(TestCase):
     def make_reference_traversable(self):
@@ -57,3 +57,10 @@ class TestTraversable(TestCase):
         t = self.make_reference_traversable()
         self.assertTrue(t["d"].phantom)
         self.assertFalse(t["a"].phantom)
+
+    def test_indeterminate_indexing(self):
+        t = Traversable()
+        t["a:"] = 5 # fine
+        def fails_with_indexerror():
+            return t["a:"] # should fail because indeterminate indexing is only valid within the LHS of assignment expressions
+        self.assertRaises(IndeterminateIndexException,fails_with_indexerror)

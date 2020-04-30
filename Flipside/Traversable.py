@@ -1,5 +1,16 @@
 from collections import defaultdict
 
+# TODO: recode this class in Cython
+
+class NodeNotFoundException(Exception):
+    pass
+
+class NegativeIndexException(Exception):
+    pass
+
+class IndeterminateIndexException(Exception):
+    pass
+
 class Token:
     def __init__(self,tokenstr=None):
         # root node token
@@ -65,8 +76,10 @@ class TraversableList(defaultdict):
         #         i += 1
         #     del self[i]
 
-    def __getitem__(self, tag):
+    def __getitem__(self, tag, create_indeterminates = True):
         if tag == None: # Indeterminate indexing, adding a sequential element
+            if not create_indeterminates:
+                raise IndeterminateIndexException("Cannot implicitly create an indeterminately-indexed element in this context.")
             if len(self):
                 tag = max(self.keys())+1
             else:
@@ -77,23 +90,21 @@ class TraversableList(defaultdict):
             tag = list(sorted(self.keys()))[tag]
         return super().__getitem__(tag)
 
-class NodeNotFoundException(Exception):
-    pass
-
 class Traversable(defaultdict):
-    def __init__(self,parent=None):
+    def __init__(self,parent=None,transparent_referencing=False):
         self.order = []
         self.parent = parent
         self.token = Token() if parent == None else None
         self.phantom = True
         self.expired = False
         self.data = None
+        self.transparent_referencing = transparent_referencing
 
         def TraversableListFactory():
             return TraversableList(self)
         defaultdict.__init__(self, TraversableListFactory)
 
-    def remove(self,child):
+    def remove_child(self,child):
         if child.token not in self.order:
             raise Exception("child {} not found in this object.".format(child.token))
         self.order.remove(child.token)
@@ -103,6 +114,11 @@ class Traversable(defaultdict):
             super(defaultdict,self).__delitem__(child.token.tag)
         child.parent = None
         return child
+
+    def remove(self):
+        if self.parent is None:
+            raise Exception("Cannot remove the root node of the Traversable object.")
+        return self.parent.remove_child(self)
 
     def replace(self,child,replacer):
         if not isinstance(replacer,Traversable):
@@ -144,12 +160,23 @@ class Traversable(defaultdict):
 
     def exists(self,identifier):
         try:
-            self.__getitem__(identifier,False)
+            self.__getitem__(identifier,create_automatically=False)
         except NodeNotFoundException:
             return False
         return True
 
-    def __getitem__(self, identifier, create_automatically = True):
+    def __getitem__(self,
+                    identifier,
+                    # If this is True, then __getitem__ calls will automatically create an empty node and return
+                    # that. Otherwise, it will raise a NodeNotFoundException.
+                    create_automatically = True,
+                    # If this is True, then accessing this object as in trav["a:"] will automatically create a new
+                    # node and return that. This is only desired on the LHS of assignment expressions. Otherwise,
+                    # will raise an IndeterminateIndexException.
+                    create_indeterminates = False,
+                    # If this is True, then negative indices (as in trav["a:-1"]) are disallowed and will raise a
+                    # NegativeIndexException.
+                    raise_on_negative_indices = False):
         if len(identifier) == 0:
             return self
         node = self.root() if identifier[0] == "/" else self
@@ -166,27 +193,24 @@ class Traversable(defaultdict):
                 node.data = None
                 #raise Exception("Trying to define or access children of a leaf node: {}".format(identifier))
             newtoken = Token(tokenstr)
+            if raise_on_negative_indices and newtoken.index < 0:
+                raise NegativeIndexException("Negative indices disallowed when raise_on_negative_indices=True.")
             if newtoken.tag not in self.keys():
                 if not create_automatically:
                     raise NodeNotFoundException("{}/{}".format(node.full_name(),repr(newtoken)))
             nodelist = super(defaultdict,node).__getitem__(newtoken.tag)
-            node_was_created = False
             indexerror = None
             try:
                 if newtoken.index not in nodelist.keys():
                     if not create_automatically:
                         raise NodeNotFoundException("{}/{}".format(node.full_name(),repr(newtoken)))
-                    else:
-                        node_was_created = True
-                newnode = nodelist[newtoken.index]
+                newnode = nodelist.__getitem__(newtoken.index,create_indeterminates)
             except IndexError:
-                indexerror = "Failed to find or create node {}:{}".format(newtoken.tag,newtoken.index)
+                indexerror = "Failed to find or create Traversable node {}:{}".format(newtoken.tag,newtoken.index)
             if indexerror:
                 raise IndexError(indexerror)
             if newnode.parent is None:
                 newnode.parent = node
-            if node_was_created:
-                pass
             node = newnode
             if not node.token:
                 if newtoken.is_indeterminate():
@@ -194,7 +218,10 @@ class Traversable(defaultdict):
                 if newtoken.index < 0:
                     newtoken.index = list(sorted(nodelist.keys()))[newtoken.index]
                 node.token = newtoken
-        return node
+        if self.transparent_referencing:
+            return node.data
+        else:
+            return node
 
     # If a node was replaced, will return the old node, otherwise, will return
     # the newly created node. That is, it will return the value that __getitem__
@@ -202,7 +229,10 @@ class Traversable(defaultdict):
     def __setitem__(self, key, value):
         if isinstance(value,TraversableList):
             return super(defaultdict,self).__setitem__(key, value)
-        node = self[key]
+        temp_transparent_referencing = self.transparent_referencing
+        self.transparent_referencing = False
+        node = self.__getitem__(key,create_indeterminates=True)
+        self.transparent_referencing = temp_transparent_referencing
         ret = node
         if node.parent is None:
             raise Exception("No assignment allowed to the root node.")

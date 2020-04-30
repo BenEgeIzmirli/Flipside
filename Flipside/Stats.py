@@ -66,10 +66,10 @@ def ModificationProbability(num_elements,strictness,S_ref=0.9,M_ref=5):
         return 1.
     # optimize for the most common case
     if S_ref == 0.9 and M_ref == 5:
-        C = 5*N/(19+N)
+        C = 5*N/(99+N)
         K = np.log((N/C)-1)/6.313751514675041
     else:
-        C = (M_ref*N)/(((1/-(S_ref-1)/2)*M_ref-1)+N)
+        C = (M_ref*N)/(((1/-((S_ref-1)/2))*M_ref-1)+N)
         K = -np.log((N/C)-1)/np.tan(-S_ref*np.pi/2)
     return 1/(1+np.exp(-np.tan(-S*np.pi/2)*K))
 

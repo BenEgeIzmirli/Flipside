@@ -3,7 +3,7 @@ from Flipside.DataClasses import *
 from Flipside.Region import Region
 from Flipside.Traversable import *
 from random import randint
-from Flipside.Syntax import *
+from Flipside.LoopSyntax import *
 
 class TestRegion(TestCase):
 

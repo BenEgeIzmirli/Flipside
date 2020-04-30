@@ -1,10 +1,10 @@
-from Flipside.LazyClass import *
+from Flipside.DataClass import *
 from Flipside.Exceptions import EmptyNodeError
 import random
 #from Flipside.Config import Config
 from Flipside.UnicodeSubstitutions import *
 from Flipside.Stats import *
-from Flipside.Syntax import *
+from Flipside.BasicSyntax import *
 
 # TODO: make Number documentation with visuals for strict, lean, etc (also tests)
 class Number(DataClass, baseclass=True):
@@ -50,7 +50,6 @@ class Number(DataClass, baseclass=True):
         return (a, b)
 
     def validate(self):
-        assert self.bitnum >= 0
         if self.lower is None: # First use case, random number in bit range
             self.lower = self.minval
             self.upper = self.maxval
@@ -67,6 +66,7 @@ class Number(DataClass, baseclass=True):
                 elif self.upper is MINVAL:
                     self.upper = self.minval
 
+        assert self.bitnum >= 0
         self.validate_bounds()
 
     @property
@@ -133,6 +133,11 @@ class IntegerAbstract(Number, baseclass=True):
 class UInt(IntegerAbstract, evaluate=True):
     _basetype = int
 
+    _maxval = InstanceVariable(
+        default=None,
+        typing=[int,type(None)]
+    )
+
     def validate_bounds(self):
         if not (type(self.lower) == type(self.upper) == int):
             raise Exception("The lower and upper bounds must either be ints, or LazyClass objects that solidify to int values.")
@@ -145,7 +150,6 @@ class UInt(IntegerAbstract, evaluate=True):
 
     minval = 0
 
-    _maxval = None
     @property
     def maxval(self):
         if self._maxval is None:
@@ -531,7 +535,7 @@ class _RandomString(String, inherit_parameters=False):
     charset = NotImplemented
 
     num_chars = Parameter(
-        typing=[int,STARtype,PLUStype,QMARKtype]
+        typing=[int]#,STARtype,PLUStype,QMARKtype]
     )
 
     RANDOMSTRING_LENGTH_STRICTNESS = StrictnessConfigParameter()

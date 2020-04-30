@@ -166,7 +166,7 @@ class TestDataClasses(TestCase):
         try:
             print((D1()+D2()).baseclass())
             self.fail()
-        except DataClassMixingError:
+        except DatatypeMixingError:
             pass
         except:
             raise

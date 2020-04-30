@@ -20,16 +20,8 @@ class Data(bitarray):
         elif isinstance(num, Data):
             # self.__add__(num)
             self.extend(num.to01())
-        elif isinstance(num, Types.get_global_type("LazyClass")):
-            val = num.value
-            if type(val) == int:
-                newbits = num.length
-                if newbits is None:
-                    raise Exception("The object [{}] does not have a bitlength.".format(repr(num)))
-                if bits != None and newbits != bits:
-                    raise Exception("Conflicting lengths - the .length attribute of the LazyClass object is not equal to the bits parameter passed to the Data.add method.")
-                bits = newbits
-            self.add(val,bits)
+        elif Types.instancecheck(num, "LazyContainer"):
+            self.extend(num.give_dataobj().to01())
         elif num == None:
             pass
         else:
@@ -38,6 +30,7 @@ class Data(bitarray):
     def get_byte(self, ind):
         return self[ind * 8:ind * 8 + 8].to01()
 
+    max_preview_size = 8
     def __repr__(self):
         ret = "Data"
         bitnum = self.length()
@@ -47,11 +40,17 @@ class Data(bitarray):
             bitstr = "{} bits".format(bitnum % 8) if bitnum % 8 else ""
             sizestr = ", ".join(filter(None, [bytestr, bitstr]))
             preview = []
-            for i in range(8 if 8 < bytenum else bytenum):
+            for i in range(self.max_preview_size if self.max_preview_size < bytenum else bytenum):
                 preview.append(int(self.get_byte(i), 2))
-            preview = repr(bytes(preview))
+            preview = repr(bytes(preview)) if len(preview) else ""
             if bytenum > 8:
                 preview += "..."
+            else:
+                if bitnum % 8:
+                    if preview:
+                        preview += "+b{}".format(self[-(bitnum % 8):].to01())
+                    else:
+                        preview = "b{}".format(self[-(bitnum % 8):].to01())
             ret += "({} {})".format(sizestr, preview)
         else:
             ret += "(0 bits)"
@@ -89,11 +88,15 @@ class Data(bitarray):
     def byte_aligned(self):
         return len(self) // 8 == 0
 
+    def to_int(self):
+        return int(self.to01(),2)
+
     # These are necessary because the API for __len__ seems to change depending on how the bitarray was initialized.
     def bitlength(self):
         address, size, endianness, unused, allocated = self.buffer_info()
         return 8*size-unused
         #return len(self.to01())
+
     def bytelength(self):
         address, size, endianness, unused, allocated = self.buffer_info()
         return size

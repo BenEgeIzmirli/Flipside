@@ -512,7 +512,7 @@
   <Mapping>
     <Ascii>000A</Ascii>
     <Unicode>008E</Unicode>
-    <Name>#REPEAT</Name>
+    <Name>#_REPEAT</Name>
     <Charset>CP424</Charset>
   </Mapping>
   <Mapping>
