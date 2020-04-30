@@ -1,5 +1,6 @@
 from unittest import TestCase
 from Flipside.ManagedParameterClass import *
+from Flipside.Exceptions import *
 
 class TestManagedParameterClass(TestCase):
     def test_basic(self):
@@ -34,7 +35,7 @@ class TestManagedParameterClass(TestCase):
         m = mpc2()
         def get_a(obj):
             return obj.a
-        self.assertRaises(UnassignedValueException,get_a,m)
+        self.assertRaises(InstanceVariableExceptions.UnassignedValueException,get_a,m)
         self.assertEqual(m.b,5)
         self.assertEqual(m.c,7)
 
@@ -59,8 +60,8 @@ class TestManagedParameterClass(TestCase):
             obj.b = 6
         def break_typing(obj):
             obj.b = "asdf"
-        self.assertRaises(ValidationCallbackFailureException,break_validation_callback,m)
-        self.assertRaises(TypingConflictException,break_typing,m)
+        self.assertRaises(InstanceVariableExceptions.ValidationFailure,break_validation_callback,m)
+        self.assertRaises(InstanceVariableExceptions.ValidationFailure.TypingConflict,break_typing,m)
 
     def test_property_callbacks_inherit_false(self):
         class everything_stored_stringified(ManagedParameterClass):
@@ -154,7 +155,7 @@ class TestManagedParameterClass(TestCase):
 
         def raise_exception():
             return mpc2(5).cast_to("asdf")
-        self.assertRaises(MissingAdapterException,raise_exception)
+        self.assertRaises(ManagedParameterClassExceptions.MissingAdapterException,raise_exception)
 
         class mpc3(ManagedParameterClass):
             c = Parameter()
@@ -167,7 +168,31 @@ class TestManagedParameterClass(TestCase):
         self.assertEqual(mpc4(5,7).cast_to("mpc1").a,5)
         self.assertEqual(mpc4(5,7).cast_to("mpc3").c,7)
 
+    def test_immutability(self):
+        class mpc1(ManagedParameterClass):
+            a = Parameter(immutable=True)
+        m = mpc1(3)
+        def change_a():
+            m.a = 5
+        def del_a():
+            del m.a
+        self.assertRaises(ManagedParameterClassExceptions.ImmutableVariableModification,change_a)
+        self.assertRaises(ManagedParameterClassExceptions.ImmutableVariableModification,del_a)
 
+    def test_overridability(self):
+        class mpc1(ManagedParameterClass):
+            a = Parameter(static=True)
+        def override_static():
+            class mpc2(mpc1):
+                a = InstanceVariable()
+        self.assertRaises(ManagedParameterClassExceptions.StaticVariableOverride,override_static)
+
+        # this should succeed without issue
+        class mpc3(ManagedParameterClass):
+            a = Parameter(static=False)
+        class mpc4(mpc3):
+            a = InstanceVariable()
+        m = mpc4()
 
 
 

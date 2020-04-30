@@ -295,7 +295,7 @@ class ThrowawayNodeWrapper(Node):
     # parent_region parameter is inherited
     expired = True
 
-    lookup_identifier = Parameter(typing=[str], final=True)
+    lookup_identifier = Parameter(typing=[str], immutable=True)
 
     def _get_data_from_lookup_identifier(self):
         return self.parent_region._get_node_from_identifier(self.lookup_identifier)

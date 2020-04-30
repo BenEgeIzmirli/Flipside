@@ -91,13 +91,13 @@ class LinkedList(ManagedParameterClass):
 # contained bitindex, or is going to consume/parse data starting from the contained bitindex.
 class ParseNode(LinkedList,globaltype=True):
     # The ParseZone object that this ParseNode is parsing from.
-    parentparsescope = Parameter(typing=[Types.get_global_type("ParseZone")], final=True)
+    parentparsescope = Parameter(typing=[Types.get_global_type("ParseZone")], immutable=True)
 
     # The bitindex of the parent Data element from which the parse was performed
-    bitindex = Parameter(typing=[int], final=True)
+    bitindex = Parameter(typing=[int], immutable=True)
 
     # The node to be parsed
-    node = Parameter(typing=[Types.get_global_type("Node")], final=True)
+    node = Parameter(typing=[Types.get_global_type("Node")], immutable=True)
 
     # Whether the node has been validated and consumed
     consumed = InstanceVariable(False, typing=[bool])
@@ -147,7 +147,7 @@ class Closure(ManagedParameterClass, globaltype=True):
 class ParseZone(ManagedParameterClass, globaltype=True):
 
     # contains the Data object to be parsed
-    data = Parameter(typing=[Data], final=True)
+    data = Parameter(typing=[Data], immutable=True)
 
     # contains the bitindex into .data that points to where this ParseZone started parsing
     bitindex = InstanceVariable(typing=[int])
@@ -164,7 +164,7 @@ class ParseZone(ManagedParameterClass, globaltype=True):
 
     # Contains a Closure object, which contains the formula needed to parse from this ParseZone, and, eventually,
     # track/backtrack state variables.
-    closure = InstanceVariable(typing=[Closure], final=True)
+    closure = InstanceVariable(typing=[Closure], immutable=True)
 
     def register_assignment_expression(self,identifier,newvalue):
         self.closure.register_assignment_expression(identifier,newvalue)
@@ -244,7 +244,7 @@ class ParseZone(ManagedParameterClass, globaltype=True):
 class ParseScope(ManagedParameterClass, globaltype=True):
 
     # contains the Data object to be parsed
-    data = Parameter(typing=[Data], final=True)
+    data = Parameter(typing=[Data], immutable=True)
 
     # Contains the _REPEAT element that this ParseScope is scoped to. If this is None, then this ParseScope is
     # the top parsing scope.

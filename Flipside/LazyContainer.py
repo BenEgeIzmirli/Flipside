@@ -1,9 +1,9 @@
 from Flipside.MagicMethods import *
 from Flipside.ManagedParameterClass import *
-from Flipside.ManagedParameterClass import _None,_ManagedParameterClassMeta
+from Flipside.ManagedParameterClass import _None,ManagedParameterClassMeta
 from Flipside.Data import *
 
-class LazyContainerMeta(_ManagedParameterClassMeta, globaltype=True):
+class LazyContainerMeta(ManagedParameterClassMeta, globaltype=True):
 
     __opclass__ = Types.get_global_type("Op")
 
@@ -12,7 +12,8 @@ class LazyContainerMeta(_ManagedParameterClassMeta, globaltype=True):
         if isinstance(mcs.__opclass__,Types.TypePromise):
             mcs.__opclass__ = mcs.__opclass__.resolve()
             if isinstance(mcs.__opclass__,Types.TypePromise):
-                raise LazyContainerOpclassResolutionException("The framework was unable to find the specified __opclass__ class definition at runtime.")
+                raise LazyContainerOpclassResolutionException("The framework was unable to find the specified "+
+                        f"__opclass__ class definition (\"{mcs.__opclass__.typename}\") at runtime.")
         return mcs.__opclass__
 
     @classmethod
@@ -101,16 +102,14 @@ class LazyContainer(ManagedParameterClass, metaclass=LazyContainerMeta, globalty
         if self._being_solidified:
             raise CyclicalDependencyError("value of " + repr(self))
         self._being_solidified = True
-        raise_cyclical = None
         try:
-            ret = self.new_value()
+            return self.new_value()
         except CyclicalDependencyError as e:
             raise_cyclical = str(e)
         finally:
             self._being_solidified = False
-        if raise_cyclical:
-            raise CyclicalDependencyError("value of " + repr(self) + " -> " + raise_cyclical)
-        return ret
+        raise CyclicalDependencyError("value of " + repr(self) + " -> " + raise_cyclical)
+
 
     value = CachedProperty(getter=_getvalue)
 

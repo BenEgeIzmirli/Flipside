@@ -1,20 +1,18 @@
-import Flipside.Types as Types
+from Flipside.Types import *
 from Flipside.Exceptions import *
-from collections import OrderedDict
 import builtins
 from collections import MutableSequence, MutableSet, MutableMapping, OrderedDict
 import copy
 
-
 # todo: add a flag to optionally optimize with functools? look into the documentation of that...
-# todo: perform typechecking with the types module?
 
 
 
-class _NoneType(type):
+
+class _NoneType(FlipsideType, globaltype=True):
     def __repr__(self):
         return "_None"
-class _None(metaclass=_NoneType):
+class _None(FlipsideObject, metaclass=_NoneType, globaltype=True):
     def __repr__(self):
         return "_None"
 
@@ -36,12 +34,18 @@ class Varspec(OrderedDict):
                 ret[argname] = param
         return ret
 
+# This is a class that defines every magic method to a null operation, just to keep the static analyzers of the world
+# happy. Otherwise they show highlights everywhere we try to do operations between InstanceVariable objects.
+class OperationsNullDefinedObject(FlipsideObject):
+    __bool__ = __contains__ = __index__ = __eq__ = __ge__ = __gt__ = __le__ = __lt__ = __ne__ = __abs__ = \
+    __add__ = __and__ = __bytes__ = __ceil__ = __complex__ = __divmod__ = __float__ = __floor__ = \
+    __floordiv__ = __int__ = __invert__ = __len__ = __lshift__ = __matmul__ = __mod__ = __mul__ = \
+    __neg__ = __or__ = __pos__ = __pow__ = __radd__ = __rand__ = __rdivmod__ = __rfloordiv__ = \
+    __rlshift__ = __rmatmul__ = __rmod__ = __rmul__ = __ror__ = __round__ = __rpow__ = __rrshift__ = \
+    __rshift__ = __rsub__ = __rtruediv__ = __rxor__ = __sub__ = __truediv__ = __xor__ = lambda self,other=None: None
 
 
 # todo: introduce a new InstanceVariable type that handles typechecking of lists
-
-class _ManagedProperty(Types.FlipsideObject, globaltype=True):
-    pass
 
 class _NonDeepcopyingList(list):
     def __deepcopy__(self,memodict):
@@ -50,42 +54,52 @@ class _NonDeepcopyingList(list):
 # These cannot be passed to a ManagedParameterClass object through the constructor, they are simply
 # managed instance variables that will be enumerated in the varspec (and so can be lazy), but not in
 # the argspec.
-class InstanceVariable(_ManagedProperty):
+class InstanceVariable(OperationsNullDefinedObject, globaltype=True):
+    _accepted_kwargs = {
+        "immutable" : False,
+        "static" : False,
+        "print_accesses" : False
+    }
     __slots__ = [
         "default",
         "typing",
         "validation_callback",
-        "final",
-        "print_accesses",
         "callbacks",
         "_promises_resolved",
         "_defined_in_class"
-    ]
+    ] + list(_accepted_kwargs.keys())
+
     def __init__(self,
                  default=_None,
                  typing=None,
                  validation_callback=None,
-                 final=False,
-                 print_accesses=False):
+                 **kwargs):
         self.default = default
         if not typing is None and not isinstance(typing,list) and not isinstance(typing,tuple):
             typing = [typing]
         self.typing = typing
-        # todo: potentially change validation_callback to take self as the first argument
         self.validation_callback = validation_callback
-        self.final = final
-        self.print_accesses = print_accesses
         self.callbacks = {
             "getter" : _NonDeepcopyingList(),
             "setter" : _NonDeepcopyingList(),
             "deller" : _NonDeepcopyingList()
         }
-
         self._promises_resolved = False
         self._defined_in_class = None
 
-        if typing and self.has_default_value():
-            self.validate(default)
+        consumed = set()
+        for kwargname,kwargval in kwargs.items():
+            if kwargname not in self._accepted_kwargs:
+                raise InstanceVariableExceptions.UnrecognizedArgumentException(
+                    f"Unrecognized parameter {kwargname} provided to {self.__class__.__name__}. "+
+                    f"Accepted parameters are: {list(self._accepted_kwargs.keys())}"
+                )
+            setattr(self,kwargname,kwargval)
+            consumed.add(kwargname)
+        for kwargname,kwargdefaultval in self._accepted_kwargs.items():
+            if kwargname in consumed:
+                continue
+            setattr(self,kwargname,kwargdefaultval)
 
     def has_default_value(self):
         return self.default is not _None
@@ -93,16 +107,18 @@ class InstanceVariable(_ManagedProperty):
     def validate(self,obj):
         if self.typing:
             if not self.typecheck(obj):
-                raise TypingConflictException(f"The value with type {type(obj)} conflicts with the variable's typing schema of {self.typing}")
+                raise InstanceVariableExceptions.ValidationFailure.TypingConflict(
+                    f"The value with type {type(obj)} conflicts with the variable's typing schema of {self.typing}"
+                )
         if self.validation_callback:
             if hasattr(self.validation_callback,"__self__"): # if it has this, it is a bound method.
                 validation_result = self.validation_callback(self,obj)
             else:
                 validation_result = self.validation_callback(obj)
             if not validation_result:
-                raise ValidationCallbackFailureException("The value {} failed the provided validation callback procedure".format(obj))
-
-        raise BaseManagedParameterClassException()
+                raise InstanceVariableExceptions.ValidationFailure(
+                    f"The value {obj} failed the provided validation callback procedure."
+                )
 
         return True
 
@@ -114,13 +130,13 @@ class InstanceVariable(_ManagedProperty):
             failed_resolve = False
             for i in range(len(self.typing)):
                 typ = self.typing[i]
-                if isinstance(typ,Types.TypePromise):
+                if isinstance(typ,TypePromise):
                     self.typing[i] = typ.resolve()
-                    if isinstance(self.typing[i],Types.TypePromise):
+                    if isinstance(self.typing[i],TypePromise):
                         failed_resolve = True
             self._promises_resolved = not failed_resolve
         for typ in self.typing:
-            if isinstance(typ,Types.TypePromise):
+            if isinstance(typ,TypePromise):
                 # pass the type check if the type is not yet resolved
                 continue
             if hasattr(obj,"__mpc_isinstance__"):
@@ -137,9 +153,8 @@ class CachedProperty(InstanceVariable, globaltype=True):
                  getter=None,
                  typing=None,
                  validation_callback=None,
-                 final=False,
-                 print_accesses=False):
-        super().__init__(_None, typing, validation_callback, final, print_accesses)
+                 **kwargs):
+        super().__init__(_None, typing, validation_callback, **kwargs)
         self.getter = getter
 
     def has_default_value(self):
@@ -152,49 +167,52 @@ class Parameter(InstanceVariable, globaltype=True):
                  default=_None,
                  typing=None,
                  validation_callback=None,
-                 final=False,
-                 print_accesses=False):
-        super().__init__(default, typing, validation_callback, final, print_accesses)
+                 **kwargs):
+        super().__init__(default, typing, validation_callback, **kwargs)
         self.is_kwarg = self.has_default_value()
 
 class ConfigParameter(Parameter, globaltype=True):
     # we require a default value for all ConfigParameters, so that every DataClass
     # object works out-of-the-box by just specifying the desired value, and also
     # so that all ConfigParameters are kwargs instead of regular args.
-    def __init__(self, default, typing=None, validation_callback=None,print_accesses=False):
+    def __init__(self, default, typing=None, validation_callback=None,**kwargs):
         self.is_kwarg = True
-        super().__init__(default,typing,validation_callback,print_accesses=print_accesses)
+        super().__init__(default,typing,validation_callback,**kwargs)
 
 class StrictnessConfigParameter(ConfigParameter, globaltype=True):
-    def __init__(self, default=1.0,print_accesses=False):
+    def __init__(self, default=1.0,**kwargs):
         validation_callback = lambda strictness: -1.0 <= strictness and strictness <= 1.0
-        super().__init__(default,typing=[int,float],validation_callback=validation_callback,print_accesses=print_accesses)
+        super().__init__(default,typing=[int,float],validation_callback=validation_callback,**kwargs)
 
 class MangleControllerConfigParameter(ConfigParameter, globaltype=True):
-    def __init__(self,default,print_accesses=False):
+    def __init__(self,default,**kwargs):
         # all keys must be strings or None, and all values must be either integers or floats.
         validation_callback=lambda d: all(type(k) in (str,type(None)) and type(v) in (int, float) for k, v in d.items())
-        super().__init__(default,typing=[dict],validation_callback=validation_callback,print_accesses=print_accesses)
+        super().__init__(default,typing=[dict],validation_callback=validation_callback,**kwargs)
 
+@Exportable
 def MPC_Adapter(targetname):
     def func_giver(func):
         func.__mpc_adapter__ = targetname
         return func
     return func_giver
 
+@Exportable
 def MPC_GetterCallback(func):
     func.__mpc_callback__ = "getter"
     return func
 
+@Exportable
 def MPC_SetterCallback(func):
     func.__mpc_callback__ = "setter"
     return func
 
+@Exportable
 def MPC_DellerCallback(func):
     func.__mpc_callback__ = "deller"
     return func
 
-class _ManagedParameterClassMeta(Types.FlipsideType, globaltype=True):
+class ManagedParameterClassMeta(FlipsideType):
 
     @classmethod
     def _recursive_enumerate_mpc_bases(mcs,bases):
@@ -247,9 +265,9 @@ class _ManagedParameterClassMeta(Types.FlipsideType, globaltype=True):
                     # We want all InstanceVariable objects that are not Parameters. However,
                     # we want to continue inheriting ConfigParameters.
                     for name,varobj in base.varspec.items():
-                        if isinstance(varobj,Types.get_global_type("Parameter")):
+                        if isinstance(varobj,Parameter):
                             continue
-                        if isinstance(varobj,Types.get_global_type("ConfigParameter")):
+                        if isinstance(varobj,ConfigParameter):
                             new_argspec.append((name,varobj))
                         new_varspec.append((name,varobj))
 
@@ -332,7 +350,10 @@ class _ManagedParameterClassMeta(Types.FlipsideType, globaltype=True):
     @staticmethod
     def _initfunc(self,*args,**kwargs):
         if len(args)+len(kwargs) > len(self.argspec):
-            raise Exception(f"Too many arguments passed to class {self.__class__.__name__} - valid arguments are {list(self.argspec.keys())}")
+            raise ManagedParameterClassExceptions.InitArgumentHandling(
+                f"Too many arguments passed to class {self.__class__.__name__} - "+
+                f"valid arguments are {list(self.argspec.keys())}"
+            )
 
         # These are for the __repr__ function to output more meaningful strings.
         self.mpc_display_args = []
@@ -348,7 +369,9 @@ class _ManagedParameterClassMeta(Types.FlipsideType, globaltype=True):
                 break
         for argname,argvalue in kwargs.items():
             if handled[argname]:
-                raise Exception("Multiple values defined for argument {}".format(argname))
+                raise ManagedParameterClassExceptions.InitArgumentHandling(
+                    f"Multiple values defined for argument {argname}"
+                )
             setattr(self,argname,argvalue)
             self.mpc_display_kwargs[argname] = argvalue
             handled[argname] = True
@@ -358,7 +381,9 @@ class _ManagedParameterClassMeta(Types.FlipsideType, globaltype=True):
                 if param.is_kwarg:
                     setattr(self,argname,param.default)
                 else:
-                    raise Exception("Argument {} does not have a default value, and was not assigned a value".format(argname))
+                    raise ManagedParameterClassExceptions.InitArgumentHandling(
+                        f"Argument {argname} does not have a default value, and was not assigned a value."
+                    )
 
         if hasattr(self,"__mpc_init__"):
             self.__mpc_init__()
@@ -368,15 +393,25 @@ class _ManagedParameterClassMeta(Types.FlipsideType, globaltype=True):
 
 
     def __new__(mcs, name, bases, attrs, **kwargs):
-        if "__init__" in attrs:
-            raise InitDisallowedInMPCImplementationsException("__init__ cannot be used in MPC implementations. Instead, "+
-                                                              "declare the instance variables in the class definition\n"+
-                                                              "and implement __mpc_init__(self).")
+        if "__init__" in attrs and name != "ManagedParameterClass":
+            raise ManagedParameterClassExceptions.InitDisallowedInMPCImplementations(
+                "__init__ cannot be used in MPC implementations. Instead, declare the instance variables in the class "+
+                "definition and implement __mpc_init__(self)."
+            )
+        original_attrnames = [attrname for attrname in attrs.keys()]
         attrs["__init__"] = mcs._initfunc
         if not len(bases):
             bases = (object,)
         attrs["__mpc_bases__"] = tuple(mcs._recursive_enumerate_mpc_bases(bases))
         mcs.resolve_inheritances(bases, attrs, **kwargs)
+
+        for varname,paramobj in attrs["varspec"].items():
+            if paramobj.static:
+                if varname in original_attrnames:
+                    raise ManagedParameterClassExceptions.StaticVariableOverride(
+                        f"The variable {varname}, inherited from {paramobj._defined_in_class}, cannot be overridden "+
+                        f"in the class {name} because it was declared as static."
+                    )
 
         instancevariables_defined_in_this_class_definition = mcs._do___new___stuff(mcs,name,attrs,**kwargs)
 
@@ -390,7 +425,7 @@ class _ManagedParameterClassMeta(Types.FlipsideType, globaltype=True):
             if "__meta_new_callback__" in base.__dict__:
                 base.__meta_new_callback__(mcs,name,bases,attrs,**kwargs)
 
-        ret = Types.FlipsideType.__new__(mcs, name, bases, attrs,**kwargs)
+        ret = FlipsideType.__new__(mcs, name, bases, attrs,**kwargs)
 
 
         for adaptername in attrs["mpc_adapters"].keys():
@@ -421,7 +456,7 @@ class _ManagedParameterClassMeta(Types.FlipsideType, globaltype=True):
         varspec = attrs["varspec"]
 
         for varname,var in varspec.items():
-            if isinstance(var,Types.get_global_type("CachedProperty")):
+            if isinstance(var,get_global_type("CachedProperty")):
                 attrs[varname] = property(
                     mcs.give_cached_getter(varname,var.getter,attrs),
                     mcs.give_setter(varname,attrs),
@@ -525,7 +560,7 @@ class _ManagedParameterClassMeta(Types.FlipsideType, globaltype=True):
         # Reorganize the argspec so that the ConfigParameter objects are all at the end
         reorder = [
             attrname for attrname,paramobj in argspec.items()
-            if isinstance(paramobj, Types.get_global_type("ConfigParameter"))
+            if isinstance(paramobj, ConfigParameter)
         ]
         for attrname in reorder:
             argspec.move_to_end(attrname)
@@ -539,7 +574,7 @@ class _ManagedParameterClassMeta(Types.FlipsideType, globaltype=True):
             _,finalvalue = changes[-1]
         try:
             paramobj.validate(finalvalue)
-        except BaseInstanceVariableValidationFailureException as e:
+        except InstanceVariableExceptions.ValidationFailure as e:
             errmsg = f"Variable {attrname} failed its validation in the {operation_name}."
             if finalvalue is not ret:
                 def add_object_to_errstr(obj,clsname="original"):
@@ -547,7 +582,8 @@ class _ManagedParameterClassMeta(Types.FlipsideType, globaltype=True):
                     try:
                         errmsg += f"\n   {clsname} : {obj}"
                     except:
-                        errmsg += f"\n   {clsname} : {type(obj)} [error calling __repr__ on the object, so only its type is displayed]"
+                        errmsg += f"\n   {clsname} : {type(obj)}"
+                        errmsg += " [error calling __repr__ on the object, so only its type is displayed]"
                 errmsg += f"\nIts value was modified, in order, by the following callbacks:"
                 add_object_to_errstr(ret)
                 newret = ret
@@ -596,8 +632,10 @@ class _ManagedParameterClassMeta(Types.FlipsideType, globaltype=True):
                 print(f"get self.{attrname}    ( self: {self} )")
             ret = getattr(self, _attrname)
             if ret is _None:
-                err = UnassignedValueException(f"The managed attribute \"{attrname}\" has no default value, "+
-                                               "so its value cannot be accessed before it is assigned a value.")
+                err = InstanceVariableExceptions.UnassignedValueException(
+                    f"The managed attribute \"{attrname}\" has no default value, "+
+                    "so its value cannot be accessed before it is assigned a value."
+                )
                 err.attrname = attrname
                 raise err
             newret = ret
@@ -620,8 +658,10 @@ class _ManagedParameterClassMeta(Types.FlipsideType, globaltype=True):
         def setter(self, newval):
             if self.varspec[attrname].print_accesses:
                 print(f"set self.{attrname} = {newval}    ( self: {self} )")
-            if self.varspec[attrname].final and not getattr(self, _attrname) is _None:
-                raise ImmutableVariableReassignmentException(f"Cannot reassign the value of the final variable {attrname}")
+            if self.varspec[attrname].immutable and not getattr(self, _attrname) is _None:
+                raise ManagedParameterClassExceptions.ImmutableVariableModification(
+                    f"Cannot reassign the value of the immutable variable {attrname}"
+                )
 
             newnewval = newval
             changes = []
@@ -643,8 +683,10 @@ class _ManagedParameterClassMeta(Types.FlipsideType, globaltype=True):
         def deller(self):
             if self.varspec[attrname].print_accesses:
                 print(f"del self.{attrname}    ( self: {self} )")
-            if self.varspec[attrname].final and not getattr(self, _attrname) is _None:
-                raise ImmutableVariableReassignmentException(f"Cannot delete the value of the final variable {attrname}")
+            if self.varspec[attrname].immutable and not getattr(self, _attrname) is _None:
+                raise ManagedParameterClassExceptions.ImmutableVariableModification(
+                    f"Cannot delete the value of the immutable variable {attrname}"
+                )
             for cls,callback in callbacks:
                 callback(self,attrname)
 
@@ -671,7 +713,9 @@ class _ManagedParameterClassMeta(Types.FlipsideType, globaltype=True):
                     else:
                         ret = getterfunc(self)
                 except Exception as e:
-                    raise UnassignedValueException(f"Failed to generate a new value for the CachedProperty {attrname}") from e
+                    raise InstanceVariableExceptions.UnassignedValueException(
+                        f"Failed to generate a new value for the CachedProperty {attrname}"
+                    ) from e
                 mcs_setterfunc(self, ret)
             return mcs_getterfunc(self)
         return getter
@@ -688,7 +732,7 @@ class _ManagedParameterClassMeta(Types.FlipsideType, globaltype=True):
         return deller
 
 
-class ManagedParameterClass(metaclass=_ManagedParameterClassMeta, globaltype=True):
+class ManagedParameterClass(metaclass=ManagedParameterClassMeta, globaltype=True):
     __mpc__ = True
 
     # this does two things: firstly it significantly speeds up the MPC objects' attribute accesses, including
@@ -703,7 +747,9 @@ class ManagedParameterClass(metaclass=_ManagedParameterClassMeta, globaltype=Tru
         try:
             return self.mpc_adapters[classname][1](self)
         except KeyError:
-            raise MissingAdapterException(f"No adapter defined to cast {self.__class__.__name__} to {classname}")
+            raise ManagedParameterClassExceptions.MissingAdapterException(
+                f"No adapter defined to cast {self.__class__.__name__} to {classname}"
+            )
 
     def attribute_resolved(self,variablename):
         return getattr(self,f"_{variablename}") is not _None
@@ -717,3 +763,8 @@ class ManagedParameterClass(metaclass=_ManagedParameterClassMeta, globaltype=Tru
                               ",".join(list(filter(None, [argstring, kwargstring]))))
         return ret
 
+    # these two functions are just defined to fix those damn static analysis highlights.
+    def __getattribute__(self,key):
+        return object.__getattribute__(self,key)
+    def __init__(self,*args,**kwargs):
+        pass

@@ -14,7 +14,7 @@ class DependencyManager(ManagedParameterClass):
 
     # This contains *broken dependencies*, not *unresolved dependencies*. A dependency is broken when a node is
     # removed, or when its value is changed.
-    broken_dependencies = InstanceVariable(set(), final=True)
+    broken_dependencies = InstanceVariable(set(), immutable=True)
 
     def _give_IDC(self, nodeobj):
         trav = self.bidirectional_dependency_tree[nodeobj.lookup_identifier]
@@ -134,14 +134,14 @@ class DependencyManager(ManagedParameterClass):
     # # vertex directions reversed. This way, when a node's value changes, we can traverse the graph in reverse
     # # to determine which nodes have satisfied dependencies. Since the dependency tree is acyclic, this is also
     # # guaranteed to be acyclic.
-    # bidirectional_dependency_tree = InstanceVariable(Traversable(), final=True)
+    # bidirectional_dependency_tree = InstanceVariable(Traversable(), immutable=True)
     #
     # # This contains *broken dependencies*, not *unresolved dependencies*. A dependency is broken when a node is
     # # removed, or when its value is changed.
-    # broken_dependencies = InstanceVariable(set(),final=True)
+    # broken_dependencies = InstanceVariable(set(),immutable=True)
     #
     # # this contains an up-to-date set of all IDCs in the bidirectional_dependency_tree
-    # all_IDCs = InstanceVariable(set(),final=True)
+    # all_IDCs = InstanceVariable(set(),immutable=True)
     #
     # def _give_IDC(self, nodeobj):
     #     trav = self.bidirectional_dependency_tree[nodeobj.lookup_identifier]

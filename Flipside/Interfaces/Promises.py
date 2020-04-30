@@ -1,10 +1,10 @@
 
 from Flipside.ManagedParameterClass import *
 
-class PromiseInterface(ManagedParameterClass, globaltype=True):
+class Promise(ManagedParameterClass, globaltype=True):
     ready_to_resolve = InstanceVariable(False,typing=[bool])
     resolved_value = InstanceVariable()
-    def try_resolve(self):
+    def resolve(self):
         raise NotImplementedError()
     def is_resolved(self):
         raise NotImplementedError()
@@ -12,7 +12,7 @@ class PromiseInterface(ManagedParameterClass, globaltype=True):
 class PromiseConsumer(ManagedParameterClass,globaltype=True):
 
     # holds a mapping of the attribute name containing the promise to the PromiseInterface object
-    promises = InstanceVariable({}, final=True)
+    promises = InstanceVariable({}, immutable=True)
 
     # if this is True, then every time an implementer attempts to access the value of a promise-containing
     # attribute, this class will attempt to resolve the promise before returning it.
@@ -47,7 +47,7 @@ class PromiseConsumer(ManagedParameterClass,globaltype=True):
         return tentative_value
 
     def setter_callback(self,attrname,tentative_value):
-        if isinstance(tentative_value,PromiseInterface):
+        if isinstance(tentative_value,Promise):
             self.promises[attrname] = tentative_value
             if self.try_resolve_on_set:
                 self.try_resolve_single_promise(tentative_value)

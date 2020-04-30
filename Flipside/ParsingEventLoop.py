@@ -15,7 +15,7 @@ class ParsingEventLoop(ManagedParameterClass,globaltype=True):
 
     parent_region = Parameter(typing=[Types.get_global_type("Region")])
 
-    rootparsescope = InstanceVariable(typing=[Types.get_global_type("ParseScope")], final=True)
+    rootparsescope = InstanceVariable(typing=[Types.get_global_type("ParseScope")], immutable=True)
 
     loopstack = InstanceVariable() # this will hold a stack of repeat elements
 

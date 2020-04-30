@@ -24,7 +24,7 @@ class StateVariableClosure(ManagedParameterClass,globaltype=True):
     original = Parameter(typing=[type(None),StateVariable])
     modified = Parameter(typing=[StateVariable])
     is_reassignment = InstanceVariable(False,typing=[bool])
-    replication_cache = InstanceVariable({}, final=True)
+    replication_cache = InstanceVariable({}, immutable=True)
     _replicate = InstanceVariable(validation_callback=lambda f: callable(f))
 
     def _populate_replication_cache(self,needle,haystack,cache):
@@ -90,7 +90,7 @@ class StateVariablePromise(StateVariable):
 
 class StateVariableDict(ManagedParameterClass,globaltype=True):
     parent_region = Parameter(typing=[Types.get_global_type("Region")])
-    d = InstanceVariable(defaultdict(list), final=True)
+    d = InstanceVariable(defaultdict(list), immutable=True)
 
     def __getitem__(self, key):
         if self.parent_region.staging_mode:

@@ -9,7 +9,7 @@ class DependencyManagementInterface(ManagedParameterClass, globaltype=True):
     #
     # key: name of the attribute containing the DependencyManagementInterface object
     # value: the DependencyManagementInterface object that this object depends on
-    dependencies = InstanceVariable({}, final=True)
+    dependencies = InstanceVariable({}, immutable=True)
 
     # holds an up-to-date set of DependencyManagementInterface objects that require this one to be solidified
     # before they themselves can be solidified. We need to do this shitty pseudo-hashing implementation because
@@ -19,7 +19,7 @@ class DependencyManagementInterface(ManagedParameterClass, globaltype=True):
     #
     # key: id(value)
     # value: the DependencyManagementInterface object that depends on this object
-    inverse_dependencies = InstanceVariable({}, final=True)
+    inverse_dependencies = InstanceVariable({}, immutable=True)
 
     def setter_callback(self,attrname,tentative_value):
         # # Typically, referencing nodes in the tree will return a Node object,
