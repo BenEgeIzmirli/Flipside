@@ -35,7 +35,7 @@ class TestManagedParameterClass(TestCase):
         m = mpc2()
         def get_a(obj):
             return obj.a
-        self.assertRaises(InstanceVariableExceptions.UnassignedValueException,get_a,m)
+        self.assertRaises(InstanceVariableExceptions.UnassignedValue,get_a,m)
         self.assertEqual(m.b,5)
         self.assertEqual(m.c,7)
 
@@ -176,8 +176,8 @@ class TestManagedParameterClass(TestCase):
             m.a = 5
         def del_a():
             del m.a
-        self.assertRaises(ManagedParameterClassExceptions.ImmutableVariableModification,change_a)
-        self.assertRaises(ManagedParameterClassExceptions.ImmutableVariableModification,del_a)
+        self.assertRaises(InstanceVariableExceptions.ImmutableVariableModification,change_a)
+        self.assertRaises(InstanceVariableExceptions.ImmutableVariableModification,del_a)
 
     def test_overridability(self):
         class mpc1(ManagedParameterClass):
@@ -185,7 +185,7 @@ class TestManagedParameterClass(TestCase):
         def override_static():
             class mpc2(mpc1):
                 a = InstanceVariable()
-        self.assertRaises(ManagedParameterClassExceptions.StaticVariableOverride,override_static)
+        self.assertRaises(InstanceVariableExceptions.StaticVariableOverride,override_static)
 
         # this should succeed without issue
         class mpc3(ManagedParameterClass):

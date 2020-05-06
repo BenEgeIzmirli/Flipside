@@ -1,4 +1,3 @@
-from Flipside.Exceptions import *
 import builtins
 import sys
 
@@ -6,10 +5,14 @@ __all__ = [
     "TypePromise",
     "get_global_type",
     "instancecheck",
-    "Exportable",
     "FlipsideType",
-    "FlipsideObject"
+    "FlipsideObject",
+    "ismetaclass"
 ]
+
+
+class TypeNameClashException(Exception):
+    pass
 
 _global_typedict = {} if "_global_typedict" not in dir(builtins) else builtins._global_typedict
 
@@ -38,19 +41,9 @@ def instancecheck(instance,typename):
         return False
     return isinstance(instance,typ)
 
-def Exportable(func):
-    if hasattr(func,"__module__") and func.__module__ != "__main__":
-        module = sys.modules[func.__module__]
-    else:
-        module = None
-    if module is not None:
-        if "__all__" not in module.__dict__:
-            module.__all__ = []
-        module.__all__.append(func.__name__)
-    return func
-
 class _FlipsideMetaclass(type):
     def __new__(mcs, name, bases, attrs, **kwargs):
+        # todo: replace this logic with Export(). To do this, comment the four lines below...
         if "__module__" in attrs and attrs["__module__"] != "__main__":
             module = sys.modules[attrs["__module__"]]
         else:
@@ -60,6 +53,9 @@ class _FlipsideMetaclass(type):
             if name in _global_typedict:
                 raise TypeNameClashException("A type with the name {} has already been defined.".format(name))
             _global_typedict[name] = ret
+            # todo: ... and comment the five lines below, and replace them with just "Export(ret)"
+            # todo: Actually, I think it's best to just make it so globaltype doesn't automatically make the
+            #       object exportable. The @Export decorator improves readability.
             if module is not None:
                 if "__all__" not in module.__dict__:
                     module.__all__ = []
@@ -72,3 +68,53 @@ class FlipsideType(_FlipsideMetaclass, metaclass=_FlipsideMetaclass, globaltype=
 
 class FlipsideObject(object, metaclass=FlipsideType, globaltype=True):
     pass
+
+
+
+
+
+# This is a utility function to test whether an object is a metaclass. Technically, any callable object
+# can be used as a metaclass in Python, but the term "metaclass" usually refers to an object that uses
+# "type" as a base, or inherits from an object that uses "type" as a base. For reference, see the
+# commented code snippet below.
+def ismetaclass(obj):
+    return type in getattr(obj,"__mro__",())
+#
+# def print_classifications(obj):
+#     print(getattr(obj,"__name__",repr(obj)))
+#     print( "    __mro__: {}".format(getattr(obj,'__mro__',None)))
+#     print( "    __bases__: {}".format(getattr(obj,'__bases__',None)))
+#     print(f"    object: {isinstance(obj,object)}")
+#     print(f"    class: {isinstance(obj,type)}")
+#     print(f"    metaclass: {ismetaclass(obj)}")
+#     print()
+#
+# class typemeta(type):
+#     pass
+# class T(metaclass=typemeta):
+#     pass
+# t = T()
+#
+# print_classifications(typemeta)
+# print_classifications(T)
+# print_classifications(t)
+#
+# Outputs:
+#     typemeta
+#         __mro__: (<class '__main__.typemeta'>, <class 'type'>, <class 'object'>)
+#         __bases__: (<class 'type'>,)
+#         object: True
+#         class: True
+#         metaclass: True
+#     T
+#         __mro__: (<class '__main__.T'>, <class 'object'>)
+#         __bases__: (<class 'object'>,)
+#         object: True
+#         class: True
+#         metaclass: False
+#     <__main__.T object at 0x000001C10715AF60>
+#         __mro__: None
+#         __bases__: None
+#         object: True
+#         class: False
+#         metaclass: False

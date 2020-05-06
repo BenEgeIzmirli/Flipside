@@ -13,16 +13,17 @@ class FlipsideExceptions:
     @ExceptionDomain
     class ManagedParameterClassExceptions:
         class InheritanceConflict: pass
-        class ImmutableVariableModification: pass
-        class StaticVariableOverride: pass
         class InitDisallowedInMPCImplementations: pass
         class InitArgumentHandling: pass
         class MissingAdapterException: pass
 
         @ExceptionDomain
         class InstanceVariableExceptions:
+            class ImmutableVariableModification: pass
+            class StaticVariableOverride: pass
+            class IllegalOverride: pass
             class UnrecognizedArgument: pass
-            class UnassignedValueException: pass
+            class UnassignedValue: pass
             class ValidationFailure:
                 class TypingConflict: pass
                 class ValidationCallbackFailure: pass
@@ -31,93 +32,124 @@ class FlipsideExceptions:
     class LazyContainerExceptions:
         class OpclassResolutionException: pass
 
+ManagedParameterClassExceptions = FlipsideExceptions.ManagedParameterClassExceptions
+InstanceVariableExceptions = ManagedParameterClassExceptions.InstanceVariableExceptions
+LazyContainerExceptions = FlipsideExceptions.LazyContainerExceptions
 
-class OtherExceptions:
-    class UnresolvedDependencyError(Exception):
-        pass
+@ExceptionDomain
+class UnresolvedDependencyError(Exception):
+    pass
 
-    class CyclicalDependencyError(Exception):
-        pass
+@ExceptionDomain
+class CyclicalDependencyError(Exception):
+    pass
 
-    class SolidificationError(Exception):
-        pass
+@ExceptionDomain
+class SolidificationError(Exception):
+    pass
 
-    class EmptyNodeError(Exception):
-        pass
+@ExceptionDomain
+class EmptyNodeError(Exception):
+    pass
 
-    class FailedNode(Exception):
-        pass
+@ExceptionDomain
+class FailedNode(Exception):
+    pass
 
-    class DatatypeMixingError(Exception):
-        pass
+@ExceptionDomain
+class DatatypeMixingError(Exception):
+    pass
 
-    class FutureReferenceException(Exception):
-        pass
+@ExceptionDomain
+class FutureReferenceException(Exception):
+    pass
 
-    class TypeNameClashException(Exception):
-        pass
+@ExceptionDomain
+class TypeNameClashException(Exception):
+    pass
 
-    class TypeNotFoundException(Exception):
-        pass
+@ExceptionDomain
+class TypeNotFoundException(Exception):
+    pass
 
-    class ParseFailedException(Exception):
-        pass
+@ExceptionDomain
+class ParseFailedException(Exception):
+    pass
 
-    class NonterminalEnumerationException(Exception):
-        pass
+@ExceptionDomain
+class NonterminalEnumerationException(Exception):
+    pass
 
-    class CyclicalParsedNodeChainException(Exception):
-        pass
+@ExceptionDomain
+class CyclicalParsedNodeChainException(Exception):
+    pass
 
-    class BacktrackException(Exception):
-        pass
+@ExceptionDomain
+class BacktrackException(Exception):
+    pass
 
-    class UningestedValueInParsingModeException(Exception):
-        def __init__(self, *args, **kwargs):
-            self.failedobject = None
-            super().__init__(*args, **kwargs)
+@ExceptionDomain
+class UningestedValueInParsingModeException(Exception):
+    def __init__(self, *args, **kwargs):
+        self.failedobject = None
+        super().__init__(*args, **kwargs)
 
-    class UnintegratedLazyParameterInParsingModeException(Exception):
-        pass
+@ExceptionDomain
+class UnintegratedLazyParameterInParsingModeException(Exception):
+    pass
 
-    class IngestionFailedException(Exception):
-        pass
+@ExceptionDomain
+class IngestionFailedException(Exception):
+    pass
 
-    class UnsupportedSyntaxForParsingModeException(Exception):
-        pass
+@ExceptionDomain
+class UnsupportedSyntaxForParsingModeException(Exception):
+    pass
 
-    class NodeValueReassignmentInParsingModeException(Exception):
-        pass
+@ExceptionDomain
+class NodeValueReassignmentInParsingModeException(Exception):
+    pass
 
-    class DependencyResolutionException(Exception):
-        pass
+@ExceptionDomain
+class DependencyResolutionException(Exception):
+    pass
 
-    class ArgumentCountException(Exception):
-        pass
+@ExceptionDomain
+class ArgumentCountException(Exception):
+    pass
 
-    class StaticTypingException(Exception):
-        pass
+@ExceptionDomain
+class StaticTypingException(Exception):
+    pass
 
-    class UnresolvedDatatypeException(Exception):
-        pass
+@ExceptionDomain
+class UnresolvedDatatypeException(Exception):
+    pass
 
-    class NonGenerationModeUninitializedValueException(Exception):
-        pass
+@ExceptionDomain
+class NonGenerationModeUninitializedValueException(Exception):
+    pass
 
-    class GenerationFromOperationObjectException(Exception):
-        pass
+@ExceptionDomain
+class GenerationFromOperationObjectException(Exception):
+    pass
 
-    class BacktrackableParseFailureException(Exception):
-        pass
+@ExceptionDomain
+class BacktrackableParseFailureException(Exception):
+    pass
 
-    class BacktrackZoneDepletionException(Exception):
-        pass
+@ExceptionDomain
+class BacktrackZoneDepletionException(Exception):
+    pass
 
-    class FatalParseError(Exception):
-        pass
+@ExceptionDomain
+class FatalParseError(Exception):
+    pass
 
-    class BacktrackVariableHistoryDepletionException(Exception):
-        pass
+@ExceptionDomain
+class BacktrackVariableHistoryDepletionException(Exception):
+    pass
 
-    class PromiseResolutionException(Exception):
-        pass
+@ExceptionDomain
+class PromiseResolutionException(Exception):
+    pass

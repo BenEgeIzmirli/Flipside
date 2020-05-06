@@ -29,7 +29,7 @@ class ParseabilityInterface(ManagedParameterClass):
                     attr.parse_mode = newval
     parse_mode = property(_get_parse_mode ,_set_parse_mode)
 
-    # with this function, the .value attribute of this object will raise an UnassignedValueException if we are in
+    # with this function, the .value attribute of this object will raise an UnassignedValue exception if we are in
     # parsing mode, if this object is nondeterministic. It will also raise a
     def should_generate_values(self):
         if self.nondeterministic:

@@ -67,10 +67,10 @@ baseflipsideexception_str = """
 
 __all__ = []
 
-class ExceptionDomainMisuse(Exception):
+class ExceptionDomainMisuseException(Exception):
     pass
 def _short_circuited_call_method(self,*args,**kwargs):
-    raise ExceptionDomainMisuse("It is illegal to instantiate an exception class marked as an ExceptionDomain.\\n"+
+    raise ExceptionDomainMisuseException("It is illegal to instantiate an exception class marked as an ExceptionDomain.\\n"+
                                    "Exception domains are abstract base classes and may only be used for exception handling.")
 def ExceptionDomain(cls):
     global __all__

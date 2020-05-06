@@ -1,7 +1,9 @@
 from Flipside.MagicMethods import *
 from Flipside.ManagedParameterClass import *
-from Flipside.ManagedParameterClass import _None,ManagedParameterClassMeta
+from Flipside.ManagedParameterClass import ManagedParameterClassMeta, OperationsNullDefinedObject
+from Flipside.Exceptions import *
 from Flipside.Data import *
+
 
 class LazyContainerMeta(ManagedParameterClassMeta, globaltype=True):
 
@@ -9,27 +11,14 @@ class LazyContainerMeta(ManagedParameterClassMeta, globaltype=True):
 
     @classmethod
     def get_opclass(mcs):
-        if isinstance(mcs.__opclass__,Types.TypePromise):
+        if isinstance(mcs.__opclass__, Types.TypePromise):
             mcs.__opclass__ = mcs.__opclass__.resolve()
-            if isinstance(mcs.__opclass__,Types.TypePromise):
-                raise LazyContainerOpclassResolutionException("The framework was unable to find the specified "+
-                        f"__opclass__ class definition (\"{mcs.__opclass__.typename}\") at runtime.")
+            if isinstance(mcs.__opclass__, Types.TypePromise):
+                raise LazyContainerExceptions.OpclassResolution(
+                    "The framework was unable to find the specified __opclass__ class definition " +
+                    f"(\"{mcs.__opclass__.typename}\") at runtime."
+                )
         return mcs.__opclass__
-
-    @classmethod
-    def hook_magic_methods(mcs,attrs):
-        for attrname in LAZY_METHODS:
-            if attrname in attrs:
-                attrs["_magic_methods_to_not_override"].append(attrname)
-            else:
-                if attrname not in attrs["_magic_methods_to_not_override"]:
-                    attrs[attrname] = mcs.do_lazy_operation(attrname)
-        for attrname in CONSTRAINING_METHODS:
-            if attrname not in attrs:
-                attrs["_magic_methods_to_not_override"].append(attrname)
-            else:
-                if attrname not in attrs["_magic_methods_to_not_override"]:
-                    attrs[attrname] = mcs.do_constraining_operation(attrname)
 
     @classmethod
     def do_lazy_operation(mcs, funcname):
@@ -46,15 +35,27 @@ class LazyContainerMeta(ManagedParameterClassMeta, globaltype=True):
             return getattr(self.value, funcname)(*args)
         return do_now
 
+    @classmethod
+    def hook_magic_methods(mcs, attrs):
+        for attrname in LAZY_METHODS:
+            if attrname in attrs:
+                attrs["_magic_methods_to_not_override"].append(attrname)
+            else:
+                if attrname not in attrs["_magic_methods_to_not_override"]:
+                    attrs[attrname] = mcs.do_lazy_operation(attrname)
+        for attrname in CONSTRAINING_METHODS:
+            if attrname not in attrs:
+                attrs["_magic_methods_to_not_override"].append(attrname)
+            else:
+                if attrname not in attrs["_magic_methods_to_not_override"]:
+                    attrs[attrname] = mcs.do_constraining_operation(attrname)
 
 
-
-class LazyContainer(ManagedParameterClass, metaclass=LazyContainerMeta, globaltype=True):
-
+class LazyContainer(ManagedParameterClass, OperationsNullDefinedObject, metaclass=LazyContainerMeta, globaltype=True):
     @staticmethod
-    def __meta_new_callback__(mcs,name,bases,attrs,**kwargs):
+    def __meta_new_callback__(mcs, name, bases, attrs, **kwargs):
         for base in bases:
-            if hasattr(base,"_magic_methods_to_not_override"):
+            if hasattr(base, "_magic_methods_to_not_override"):
                 attrs["_magic_methods_to_not_override"] = base._magic_methods_to_not_override.copy()
                 break
         else:
@@ -65,37 +66,36 @@ class LazyContainer(ManagedParameterClass, metaclass=LazyContainerMeta, globalty
     @property
     def datatype(self):
         if not self.solidified:
-            raise UnresolvedDatatypeException()
+            raise LazyContainerExceptions.UnresolvedDatatype()
         val = self._value
-        if isinstance(val,LazyContainer):
+        if isinstance(val, LazyContainer):
             return val.datatype
         return type(val)
 
     def __mpc_isinstance__(self, othertype):
-        assert isinstance(othertype,type)
-        if issubclass(othertype,LazyContainer):
-            return isinstance(self,othertype)
+        assert isinstance(othertype, type)
+        if issubclass(othertype, LazyContainer):
+            return isinstance(self, othertype)
         try:
             datatype = self.datatype
-        except (UnassignedValueException,UnresolvedDatatypeException):
+        except (InstanceVariableExceptions.UnassignedValueException, LazyContainerExceptions.UnresolvedDatatype):
             # If the datatype is unresolved, we can pretend everything's ok. The typing mismatch will be caught later.
             return True
-        return issubclass(datatype,othertype)
+        return issubclass(datatype, othertype)
 
     @property
     def solidified(self):
         return self.attribute_resolved("value")
 
-
-    # set to True if it has started to solidify, but has not finished. This
-    # allows the detection of cyclical dependency loops.
+    # set to True if it has started to solidify, but has not finished. This allows the detection of cyclical
+    # dependency loops.
     _being_solidified = InstanceVariable(False, typing=[bool])
 
     def _getvalue(self):
         if not self.should_generate_values():
             if not self.attribute_resolved("value"):
                 raise NonGenerationModeUninitializedValueException(
-                    "It was attempted to access the value of this LazyContainer object, but should_generate_values() "+
+                    "It was attempted to access the value of this LazyContainer object, but should_generate_values() " +
                     "indicated that a new value should not be generated for this object."
                 )
             return self.value
@@ -110,7 +110,6 @@ class LazyContainer(ManagedParameterClass, metaclass=LazyContainerMeta, globalty
             self._being_solidified = False
         raise CyclicalDependencyError("value of " + repr(self) + " -> " + raise_cyclical)
 
-
     value = CachedProperty(getter=_getvalue)
 
     def should_generate_values(self):
@@ -120,7 +119,7 @@ class LazyContainer(ManagedParameterClass, metaclass=LazyContainerMeta, globalty
         raise NotImplementedError()
 
     def __repr__(self):
-        ret = super(LazyContainer,self).__repr__()
+        ret = super(LazyContainer, self).__repr__()
         if self.attribute_resolved("value"):
             if hasattr(self._value, "__iter__"):
                 if len(self._value) > 10:
@@ -136,17 +135,18 @@ class _StaticallyTypedLazyContainer(LazyContainer, globaltype=True):
 
     value = CachedProperty(getter=LazyContainer._getvalue)
 
-    def setter_callback(self,attrname,tentative_value):
-        if self.datatype in [NotImplemented,None]:
+    def setter_callback(self, attrname, tentative_value):
+        if self.datatype in [NotImplemented, None]:
             raise StaticTypingException("Implementers of StaticallyTypedLazyContainer must declare a non-None datatype attribute.")
-        if hasattr(tentative_value,"__mpc_isinstance__"):
+        if hasattr(tentative_value, "__mpc_isinstance__"):
             instance_check = tentative_value.__mpc_isinstance__(self.datatype)
         else:
             instance_check = isinstance(tentative_value, self.datatype)
         if not instance_check:
-            raise StaticTypingException(f"{self.__class__.__name__} has a datatype of {self.datatype}, "+
+            raise StaticTypingException(f"{self.__class__.__name__} has a datatype of {self.datatype}, " +
                                         f"but the value evaluated to an object of type {type(tentative_value)}.")
         return tentative_value
+
 
 class StaticallyTypedLazyContainer(_StaticallyTypedLazyContainer, globaltype=True, inherit_callbacks=False):
     # bitnum must be specified if the type of this container is an int. Bitnum should be a property that has a
@@ -158,25 +158,25 @@ class StaticallyTypedLazyContainer(_StaticallyTypedLazyContainer, globaltype=Tru
 #
 # class ProxyTypedLazyContainerMeta(LazyContainerMeta, globaltype=True):
 #
-#     def __new__(mcs,name,bases,attrs,**kwargs):
+#     def __new__(mcs, name, bases, attrs, **kwargs):
 #         if "proxytype_attrname" in attrs:
 #             proxytype_attrname = attrs["proxytype_attrname"]
 #         else:
 #             proxytype_attrname = None
 #             for base in bases:
 #                 if "proxytype_attrname" in dict(base):
-#                     proxytype_attrname = getattr(base,"proxytype_attrname")
+#                     proxytype_attrname = getattr(base, "proxytype_attrname")
 #         for attrname in IOPS_TO_OPS:
 #             if attrname not in attrs:
 #                 attrs[attrname] = mcs.do_iop(IOPS_TO_OPS[attrname], proxytype_attrname)
-#         return super().__new__(mcs,name,bases,attrs,**kwargs)
+#         return super().__new__(mcs, name, bases, attrs, **kwargs)
 #
 #     @classmethod
-#     def do_iop(mcs,funcname,proxytype_attrname):
-#         def do_lazy_iop(self,*args):
-#             ret = mcs.get_opclass()(getattr(self,proxytype_attrname), funcname)
+#     def do_iop(mcs, funcname, proxytype_attrname):
+#         def do_lazy_iop(self, *args):
+#             ret = mcs.get_opclass()(getattr(self, proxytype_attrname), funcname)
 #             ret.set_args(*args)
-#             setattr(self,proxytype_attrname,ret)
+#             setattr(self, proxytype_attrname, ret)
 #             return ret
 #         return do_lazy_iop
 
@@ -187,7 +187,10 @@ class ProxyTypedLazyContainer(StaticallyTypedLazyContainer, globaltype=True):
     @property
     def datatype(self):
         if self.proxytype_attrname is None:
-            raise Exception("ProxyTypedLazyContainer implementers must specify the proxy attribute name which will determine the object's type.")
+            raise LazyContainerExceptions.NoProxyAttrname(
+                "ProxyTypedLazyContainer implementers must specify the proxy attribute name " +
+                "which will determine the object's type."
+            )
         # try:
         proxytype_attr = getattr(self, self.proxytype_attrname)
         # except UnassignedValueException:
@@ -214,11 +217,11 @@ class Op(ProxyTypedLazyContainer, globaltype=True):
 
     arg_ct = InstanceVariable(typing=[int])
 
-    def set_args(self,*args):
-        if len(args) not in (0,1,2):
+    def set_args(self, *args):
+        if len(args) not in (0, 1, 2):
             raise ArgumentCountException(str(len(args)))
         for i in range(len(args)):
-            setattr(self,f"arg{i}",args[i])
+            setattr(self, f"arg{i}", args[i])
         self.arg_ct = len(args)
 
     def args(self):
@@ -227,8 +230,8 @@ class Op(ProxyTypedLazyContainer, globaltype=True):
     def validate_datatypes(self):
         target_datatype = self.datatype
         for i in range(self.arg_ct):
-            arg = getattr(self,f"arg{i}")
-            if isinstance(arg,LazyContainer):
+            arg = getattr(self, f"arg{i}")
+            if isinstance(arg, LazyContainer):
                 arg_datatype = arg.datatype
             else:
                 arg_datatype = type(arg)
@@ -242,15 +245,15 @@ class Op(ProxyTypedLazyContainer, globaltype=True):
     #     bitnum = None
     #     while len(stack):
     #         lc = stack.pop()
-    #         if isinstance(lc,ProxyTypedLazyContainer):
-    #             stack.append(getattr(lc,lc.proxytype_attrname))
-    #         elif isinstance(lc,StaticallyTypedLazyContainer):
+    #         if isinstance(lc, ProxyTypedLazyContainer):
+    #             stack.append(getattr(lc, lc.proxytype_attrname))
+    #         elif isinstance(lc, StaticallyTypedLazyContainer):
     #             if lc.datatype is int:
     #                 if bitnum is None:
     #                     bitnum = lc.bitnum
     #                 elif bitnum != lc.bitnum:
     #                     raise Exception() # todo handle this better
-    #         elif isinstance(lc,LazyContainer):
+    #         elif isinstance(lc, LazyContainer):
     #             raise Exception("Can't do dynamically typed lazycontainers")
     #     return bitnum
 
@@ -258,17 +261,17 @@ class Op(ProxyTypedLazyContainer, globaltype=True):
         targetval = self.target.value
         self.validate_datatypes()
 
-        return getattr(targetval,self.opname)(*self.args())
+        return getattr(targetval, self.opname)(*self.args())
 
     def give_dataobj(self):
         raise GenerationFromOperationObjectException(
             "Do not assign the values of operations directly to Nodes, because it leaves the output value's typing\n"+
             "ambiguous. Use arithmetic/logical operands only to obtain a value, and feed it into another DataClass\n"+
-            "object. For instance, instead of self[\"a\"] = self[\"b\"]+1, specify self[\"a\"] = UInt(8,self[\"b\"]+1)."
+            "object. For instance, instead of self[\"a\"] = self[\"b\"]+1, specify self[\"a\"] = UInt(8, self[\"b\"]+1)."
         )
         # ret = Data()
         # if self.datatype is int:
-        #     ret.add(self.value,self.bitnum)
+        #     ret.add(self.value, self.bitnum)
         # # todo: improve this and add support for other datatypes
         # return ret
 
@@ -285,7 +288,7 @@ class Op(ProxyTypedLazyContainer, globaltype=True):
     #
     #     # __hash__ and __len__ are the only two magic methods that can be called
     #     # on a Python string to return a number.
-    #     if self.opname in ["__hash__","__len__"]:
+    #     if self.opname in ["__hash__", "__len__"]:
     #         return True
     #     return False
 
@@ -293,20 +296,20 @@ class Op(ProxyTypedLazyContainer, globaltype=True):
 
     def __repr__(self):
         target = self.target
-        targetrepr = repr(target) if not hasattr(target,"__oprepr__") else target.__oprepr__()
+        targetrepr = repr(target) if not hasattr(target, "__oprepr__") else target.__oprepr__()
         if self.opname in LAZY_METHOD_SINGULAR_OPERATIONS:
             return LAZY_METHOD_SINGULAR_OPERATIONS[self.opname].format(targetrepr)
         if self.opname in LAZY_METHOD_ORDER_OF_OPERATIONS:
             child = self.arg0
-            childrepr = repr(child) if not hasattr(child,"__oprepr__") else child.__oprepr__()
+            childrepr = repr(child) if not hasattr(child, "__oprepr__") else child.__oprepr__()
 
             # TODO: investigate bug where the following:
-            #        If(self["a"]<2,UInt(8,1),UInt(8,2))
+            #        If(self["a"]<2, UInt(8, 1), UInt(8, 2))
             #    prints as:
-            #        If(Op(Node(/a)[...nodevalue...],__lt__,2),UInt(8,1),UInt(8,2))
+            #        If(Op(Node(/a)[...nodevalue...], __lt__, 2), UInt(8, 1), UInt(8, 2))
             #    instead of:
-            #        If(Node(/a)<2,UInt(8,1),UInt(8,2))
-            if isinstance(child,Op):
+            #        If(Node(/a)<2, UInt(8, 1), UInt(8, 2))
+            if isinstance(child, Op):
                 my_precedence = LAZY_METHOD_ORDER_OF_OPERATIONS[self.opname]["precedence"]
                 if child.opname in LAZY_METHOD_ORDER_OF_OPERATIONS:
                     child_precedence = LAZY_METHOD_ORDER_OF_OPERATIONS[child.opname]["precedence"]
@@ -315,5 +318,5 @@ class Op(ProxyTypedLazyContainer, globaltype=True):
                 if my_precedence > child_precedence:
                     childrepr = f"({childrepr})"
             fmt = LAZY_METHOD_ORDER_OF_OPERATIONS[self.opname]["string_representation"]
-            return fmt.format(targetrepr,childrepr)
+            return fmt.format(targetrepr, childrepr)
         return super().__repr__()

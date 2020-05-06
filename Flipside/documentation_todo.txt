@@ -10,10 +10,10 @@ class docstrings
 2. module docstrings
 
 
-travis ci
-tox
-twine
-sphinx
+travis ci : CI/CD
+tox : check Python version compatibility
+twine : tools for interacting with PyPI
+sphinx :
 cookiecutter
 jinja
 

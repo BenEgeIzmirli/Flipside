@@ -1,5 +1,8 @@
 from unittest import TestCase
+from Flipside.Types import *
 from Flipside.LazyContainer import *
+from Flipside.Exceptions import *
+from Flipside.ManagedParameterClass import *
 from Flipside.ManagedParameterClass import _None
 
 class TestLazyContainer(TestCase):
@@ -32,14 +35,14 @@ class TestLazyContainer(TestCase):
 
         class FakeWrapper(ProxyTypedLazyContainer):
             proxytype_attrname = "v"
-            v = Parameter(typing=[Types.get_global_type("LazyContainer")])
+            v = Parameter(typing=[get_global_type("LazyContainer")])
             def new_value(self):
                 return self.v.value
 
         fw = FakeWrapper(DynamicallyTyped(5))
         def get_datatype(obj):
             return obj.datatype
-        self.assertRaises(UnresolvedDatatypeException,get_datatype,fw)
+        self.assertRaises(LazyContainerExceptions.UnresolvedDatatype,get_datatype,fw)
 
         fw = FakeWrapper(StaticallyTypedToInt(5))
         self.assertEqual(fw.datatype,int)
@@ -56,7 +59,10 @@ class TestLazyContainer(TestCase):
             def new_value(self):
                 return self.v.value
 
-        self.assertRaises(TypingConflictException,FakeWrapper,StaticallyTypedToStr("blah"))
+        self.assertRaises(
+            InstanceVariableExceptions.ValidationFailure.TypingConflict,
+            FakeWrapper,StaticallyTypedToStr("blah")
+        )
         fw = FakeWrapper(StaticallyTypedToInt(5))
         self.assertIsInstance(fw.v,StaticallyTypedToInt)
         self.assertEqual(fw.datatype,int)
