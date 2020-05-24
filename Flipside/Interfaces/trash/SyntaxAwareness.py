@@ -1,4 +1,7 @@
-from Flipside.ManagedParameterClass import *
+from Flipside.Interfaces.metainterfaces.ManagedParameterClass import *
+
+__all__ = ["SyntaxAwarenessInterface"]
+
 
 class SyntaxAwarenessInterface(ManagedParameterClass,globaltype=True):
 

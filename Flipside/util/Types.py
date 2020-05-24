@@ -1,9 +1,11 @@
 import builtins
 import sys
+from collections import defaultdict
 
 __all__ = [
     "TypePromise",
     "get_global_type",
+    "register_type_definition_callback",
     "instancecheck",
     "FlipsideType",
     "FlipsideObject",
@@ -15,6 +17,7 @@ class TypeNameClashException(Exception):
     pass
 
 _global_typedict = {} if "_global_typedict" not in dir(builtins) else builtins._global_typedict
+_global_type_callbacks = defaultdict(list) if "_global_type_callbacks" not in dir(builtins) else builtins._global_type_callbacks
 
 class TypePromise:
     def __init__(self,typename):
@@ -32,8 +35,10 @@ class TypePromise:
 def get_global_type(typename):
     if typename not in _global_typedict:
         return TypePromise(typename)
-        #raise TypeNotFoundException("The framework does not have the {} type registered".format(typename))
     return _global_typedict[typename]
+
+def register_type_definition_callback(typepromise, callback):
+    _global_type_callbacks[typepromise.typename].append(callback)
 
 def instancecheck(instance,typename):
     typ = get_global_type(typename)
@@ -53,6 +58,9 @@ class _FlipsideMetaclass(type):
             if name in _global_typedict:
                 raise TypeNameClashException("A type with the name {} has already been defined.".format(name))
             _global_typedict[name] = ret
+            if name in _global_type_callbacks:
+                for callback in _global_type_callbacks[name]:
+                    callback(ret)
             # todo: ... and comment the five lines below, and replace them with just "Export(ret)"
             # todo: Actually, I think it's best to just make it so globaltype doesn't automatically make the
             #       object exportable. The @Export decorator improves readability.

@@ -1,6 +1,5 @@
-from Flipside.DataClass import *
 from Flipside.Node import *
-from Flipside.ManagedParameterClass import *
+from Flipside.Interfaces.metainterfaces.ManagedParameterClass import *
 
 # This class assists with backtracking and identifying when dependencies are satisfied for parsing validation callbacks.
 # Once a node fails validation because of an unresolved dependency, we don't want to blindly attempt validation on this

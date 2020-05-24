@@ -1,6 +1,7 @@
 from unittest import TestCase
-from Flipside.ExceptionTree import ExceptionDomainMisuseException,ExcTree,AbstractException
-from Flipside.Exceptions import *
+from Flipside.util.ExceptionTree import ExceptionDomainMisuseException
+import Flipside.util.Exceptions as Exceptions
+from Flipside.util.ExceptionTree import *
 
 class TestExceptionTree(TestCase):
 
@@ -30,11 +31,10 @@ class TestExceptionTree(TestCase):
         self.assertRaises(ExceptionDomainMisuseException, Exc1, "error string")
 
         def raiser():
-            raise InstanceVariableExceptions.UnassignedValue("ASDF")
-        self.assertRaises(FlipsideExceptions,raiser)
-        self.assertRaises(FlipsideExceptions.ManagedParameterClassExceptions,raiser)
-        self.assertRaises(FlipsideExceptions.ManagedParameterClassExceptions.InstanceVariableExceptions,raiser)
-        self.assertRaises(FlipsideExceptions.ManagedParameterClassExceptions.InstanceVariableExceptions.UnassignedValue,raiser)
+            raise Exceptions.ManagedParameterClass.InstanceVariable.UnassignedValueException("ASDF")
+        self.assertRaises(Exceptions.ManagedParameterClass, raiser)
+        self.assertRaises(Exceptions.ManagedParameterClass.InstanceVariable, raiser)
+        self.assertRaises(Exceptions.ManagedParameterClass.InstanceVariable.UnassignedValueException, raiser)
 
 
     def test_pretty_printing(self):

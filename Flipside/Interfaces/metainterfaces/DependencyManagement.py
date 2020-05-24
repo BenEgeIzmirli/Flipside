@@ -1,27 +1,49 @@
+from Flipside.util.Types import *
+from Flipside.Interfaces.metainterfaces.ManagedParameterClass import *
+import Flipside.util.Exceptions as Exceptions
 
-from Flipside.LazyContainer import *
+__all__ = ["AcyclicDependencyTreeNode"]
 
 
-class DependencyManagementInterface(ManagedParameterClass, globaltype=True):
+class AcyclicDependencyTreeNode(ManagedParameterClass, globaltype=True):
 
-    # the core dictionary that holds an up-to-date set of DependencyManagementInterface objects that need
+    # the core dictionary that holds an up-to-date set of AcyclicDependencyTreeNode objects that need
     # to be solidified before this one can be solidified.
     #
-    # key: name of the attribute containing the DependencyManagementInterface object
-    # value: the DependencyManagementInterface object that this object depends on
+    # key: name of the attribute containing the AcyclicDependencyTreeNode object
+    # value: the AcyclicDependencyTreeNode object that this object depends on
     dependencies = InstanceVariable({}, immutable=True)
 
-    # holds an up-to-date set of DependencyManagementInterface objects that require this one to be solidified
+    # holds an up-to-date set of AcyclicDependencyTreeNode objects that require this one to be solidified
     # before they themselves can be solidified. We need to do this shitty pseudo-hashing implementation because
-    # putting DependencyManagementInterface objects in a set would require implementing the __hash__ and the
+    # putting AcyclicDependencyTreeNode objects in a set would require implementing the __hash__ and the
     # __eq__/__cmp__ magic methods, and we can't implement __eq__/__cmp__ because that would break the
     # do_constraining_operation callbacks put in place by LazyContainer.
     #
     # key: id(value)
-    # value: the DependencyManagementInterface object that depends on this object
+    # value: the AcyclicDependencyTreeNode object that depends on this object
     inverse_dependencies = InstanceVariable({}, immutable=True)
 
-    def setter_callback(self,attrname,tentative_value):
+    def assert_acyclic(self, newdependency_id, first=True):
+        if not first:
+            if newdependency_id == id(self):
+                raise Exceptions.Interfaces.DependencyManagement.CyclicalDependencyException(
+                    "value of " + repr(self)
+                )
+        if not len(self.dependencies):
+            return
+        try:
+            for dep in self.dependencies.values():
+                dep.assert_acyclic(newdependency_id, False)
+            return
+        except Exceptions.Interfaces.DependencyManagement.CyclicalDependencyException as e:
+            raise_cyclical = str(e)
+        raise Exceptions.Interfaces.DependencyManagement.CyclicalDependencyException(
+            "value of " + repr(self) + " -> " + raise_cyclical
+        )
+
+    @MPC_SetterCallback
+    def maybe_register_dependency(self,attrname,tentative_value):
         # # Typically, referencing nodes in the tree will return a Node object,
         # # so something like UrlEncodedString(self["url"]) will work fine because
         # # self["url"] returns a Node. On the other hand, UrlEncodedString(MyUrl())
@@ -38,7 +60,7 @@ class DependencyManagementInterface(ManagedParameterClass, globaltype=True):
         # # To avoid infinite recursion, we don't want to do this cast if
         # # we are in an Xref object.
         # if not Types.instancecheck(self, "Xref"):
-        #     # Region objects will only be passed as an argument to a DependencyManagementInterface
+        #     # Region objects will only be passed as an argument to a AcyclicDependencyTreeNode
         #     # instance if it is initialized anonymously in a DataClass, without being integrated
         #     # into the greater tree using __setitem__. Therefore, we use an Xref object, to integrate
         #     # the data from this separate tree into this tree.
@@ -47,11 +69,12 @@ class DependencyManagementInterface(ManagedParameterClass, globaltype=True):
         #         if isinstance(xreftype,Types.TypePromise):
         #             raise Exception()
         #         tentative_value = xreftype(tentative_value)
-        if isinstance(tentative_value, DependencyManagementInterface):
-            if Types.instancecheck(tentative_value,"StateVariablePromise"):
+        if isinstance(tentative_value, AcyclicDependencyTreeNode):
+            if instancecheck(tentative_value,"StateVariablePromise"):
                 tentative_value.resolve()
             dependency = tentative_value
             self.dependencies[attrname] = dependency
+            self.assert_acyclic(id(self))
             dependency.inverse_dependencies[id(self)] = self
         else:
             if attrname in self.dependencies:
@@ -59,13 +82,14 @@ class DependencyManagementInterface(ManagedParameterClass, globaltype=True):
                 del self.dependencies[attrname]
 
                 # This check covers the case where the same dependency is registered for two different attributes in
-                # this object, and one of them is re-assigned to a non-DependencyManagementInterface object. In that
+                # this object, and one of them is re-assigned to a non-AcyclicDependencyTreeNode object. In that
                 # case, we still want the old dependency to have this object registered as an inverse dependency.
                 if old_dependency not in self.dependencies.values():
                     del self.dependencies[attrname].inverse_dependencies[id(self)]
         return tentative_value
 
-    def deller_callback(self,attrname):
+    @MPC_DellerCallback
+    def maybe_deregister_dependency(self,attrname):
         if attrname in self.dependencies:
             del self.dependencies[attrname].inverse_dependencies[id(self)]
             del self.dependencies[attrname]

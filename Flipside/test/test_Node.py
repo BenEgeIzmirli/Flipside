@@ -1,275 +1,86 @@
 from unittest import TestCase
-from Flipside.Region import *
-import numpy
+from Flipside.Node import *
+from Flipside.util.Data import Data
+from Flipside.Interfaces.metainterfaces.ManagedParameterClass import _None
+from Flipside.util.Traversable import *
+from Flipside.test.fake_dataclasses import *
+
 
 class TestNode(TestCase):
 
-    class int_dc(DataClass):
-        datatype = int
-        bitnum = Parameter(typing=[int])
-        lower = Parameter(typing=[int])
-        upper = Parameter(typing=[int])
-        def new_value(self):
-            return numpy.random.randint(self.lower,self.upper)
-        def match_consume(self,dataobj):
-            if len(dataobj) < self.bitnum:
-                return None
-            return self.bitnum
-        def match_validate(self,dataobj):
-            j = dataobj.to_int()
-            if j<self.lower or j>self.upper:
-                return None
-            return j
-        def give_dataobj(self):
-            ret = Data()
-            ret.add(self.value,self.bitnum)
-            return ret
+    class Basic_NodeContainer:
+        def __init__(self):
+            self.trav = Traversable()
+            self.trav["a"] = Node(self.trav["a"])
+            # self.trav["a"] refers to the Node object, .data refers to the .data attribute of the Traversable object,
+            # .data.data refers to the .data attribute of the Node object contained by the Traversable object
+            self.trav["a"].data.data = int_stlc(8,5,255)
+            self.trav["b"] = Node(self.trav["b"])
+            # self.trav["a"] refers to the Node object, .data refers to the .data attribute of the Traversable object,
+            # .data.data refers to the .data attribute of the Node object contained by the Traversable object
+            self.trav["b"].data.data = variable_bitnum_int_modulo_stlc(8,8)
 
-    class variable_bitnum_int_modulo_dc(DataClass):
-
-        datatype = int
-
-        bitnum = Parameter(typing=[int])
-
-        i = Parameter(typing=[int],print_accesses=True)
-
-        def new_value(self):
-            return (self.i+5)%10
-
-        def match_consume(self,dataobj):
-            if len(dataobj) < self.bitnum:
-                return None
-            return self.bitnum
-
-        def match_validate(self,dataobj):
-            j = dataobj.to_int()
-            if j == (self.i+5)%10:
-                return j
-            return None
-
-        def give_dataobj(self):
-            ret = Data()
-            ret.add(self.value,self.bitnum)
-            return ret
-
-    class int_modulo_dc(variable_bitnum_int_modulo_dc):
-        bitnum = 4
-
-    class nondeterministic_int_modulo_dc(DataClass):
-        datatype = int
-        nondeterministic = True
-        bitnum = 4
-        i = Parameter(typing=[int])
-
-        def new_value(self):
-            return numpy.random.randint(0,self.i)
-
-        def match_consume(self,dataobj):
-            if len(dataobj) < self.bitnum:
-                return None
-            return self.bitnum
-
-        def match_validate(self,dataobj):
-            j = dataobj.to_int()
-            if j >= 0 and j < self.i:
-                return j
-            return None
-
-        def give_dataobj(self):
-            ret = Data()
-            ret.add(self.value,self.bitnum)
-            return ret
 
     def test_basic(self):
-        class MyRegion(Region):
-            def flip(self):
-                self["a"] = TestNode.int_modulo_dc(0)
+        nc = TestNode.Basic_NodeContainer()
+        a_value = nc.trav["a"].data.value
+        self.assertGreaterEqual(a_value, 5)
+        self.assertLessEqual(a_value, 255)
+        self.assertEqual(nc.trav["b"].data.value, 3)
 
-        r = MyRegion()
-        r.generate()
-        self.assertEqual(r.dataobj.to01(),"0101")
+    def test_basic_expiry(self):
+        nc = TestNode.Basic_NodeContainer()
+        nc.trav["b"].data.expire(nc.trav["a"].data)
+        self.assertEqual(nc.trav["b"].data._value,_None)
+        b_value = nc.trav["b"].data.value
+        self.assertGreaterEqual(b_value, 5)
+        self.assertLessEqual(b_value, 255)
 
-    def test_cross_references(self):
-        class MyRegion(Region):
-            def flip(self):
-                self["a"] = TestNode.int_modulo_dc(0)
-                self["b"] = TestNode.int_modulo_dc(self["a"] + 1)
+    def test_basic_give_dataobj(self):
+        nc = TestNode.Basic_NodeContainer()
+        d = nc.trav["b"].data.give_dataobj()
+        self.assertEqual(d, Data("00000011"))
 
-        r = MyRegion()
-        r.generate()
-        self.assertEqual(r.dataobj.tobytes(),b"\x51")
+    def test_basic_value_tree(self):
+        nc = TestNode.Basic_NodeContainer()
+        vt = nc.trav["b"].data.value_tree()
+        self.assertEqual(vt["b"].data.value, 3)
 
-        class MyRegion(Region):
-            def flip(self):
-                self["a"] = TestNode.int_modulo_dc(self["b"] + 1)
-                self["b"] = TestNode.int_modulo_dc(0)
+    def test_basic_removal(self):
+        nc = TestNode.Basic_NodeContainer()
+        nc.trav["b"].data.remove()
+        self.assertEqual(nc.trav["b"].data, None)
 
-        r = MyRegion()
-        r.generate()
-        self.assertEqual(r.dataobj.tobytes(),b"\x15")
+    def test_nodewrapper(self):
+        nc = TestNode.Basic_NodeContainer()
+        nw = NodeWrapper(nc.trav["b"])
+        nw_plus_3 = nw + 3
 
-    def test_negative_indexed_forward_references_generation(self):
-        class MyRegion(Region):
-            def flip(self):
-                self["a"] = self["b:-1"]
-                self["b:"] = TestNode.int_modulo_dc(0)
-                self["b:"] = TestNode.int_modulo_dc(0)
-                self["b:"] = TestNode.int_modulo_dc(1)
+        self.assertEqual(nw._value, _None)
+        self.assertEqual(nw._data, _None)
 
-        r = MyRegion()
-        r.generate()
-        self.assertEqual(r.dataobj.tobytes(),b"\x65\x56")
+        self.assertEqual(nw_plus_3._value, _None)
 
-    def test_parsing_basic(self):
-        class MyRegion(Region):
-            def flip(self):
-                self["a"] = TestNode.int_modulo_dc(0)
-                self["b"] = TestNode.int_modulo_dc(1)
+        self.assertIsInstance(nw.data, Node)
+        self.assertEqual(nw, 3)
 
-        r = MyRegion()
-        r.parse(b"\x56")
-        self.assertEqual(r["a"].value,5)
-        self.assertEqual(r["b"].value,6)
+        self.assertEqual(nw_plus_3, 6)
 
-        self.assertRaises(FatalParseError,r.parse,b"\x78")
+    def test_repr(self):
+        nc = TestNode.Basic_NodeContainer()
+        self.assertEqual(repr(nc.trav["b"].data), "Node(/b)[variable_bitnum_int_modulo_stlc(8, 8)]")
 
-    def test_parsing_forward_references(self):
-        class MyRegion(Region):
-            def flip(self):
-                self["a"] = TestNode.int_modulo_dc(self["b"] + 1)
-                self["b"] = TestNode.int_modulo_dc(1)
+    def test_oprepr(self):
+        nc = TestNode.Basic_NodeContainer()
+        nw = NodeWrapper(nc.trav["b"])
+        nw_plus_3 = nw + 3
 
-        r = MyRegion()
-        r.parse(b"\x26")
+        self.assertEqual(f"{nw_plus_3}", "/b + 3")
 
-        self.assertRaises(FatalParseError,r.parse,b"\x36")
 
-    def test_parse_tree(self):
-        class MyRegion(Region):
-            def flip(self):
-                self["a"] = TestNode.int_modulo_dc(self["b"] + 1)
-                self["b"] = TestNode.int_modulo_dc(1)
 
-        r = MyRegion()
 
-        parse_tree = r.parse(b"\x26")
 
-        self.assertEqual(parse_tree["a"], 2)
-        self.assertEqual(parse_tree["b"], 6)
-
-    def test_loop_generation(self):
-        class MyRegion(Region):
-            def flip(self):
-                self["a"] = TestNode.int_dc(8,0,255)
-                for i in self.STAR():
-                    self["b:"] = TestNode.int_dc(8,0,255)
-
-        r = MyRegion()
-        r.generate()
-        print(r.dataobj)
-
-    def test_loop_parsing(self):
-        class MyRegion(Region):
-            def flip(self):
-                self["a"] = TestNode.int_dc(8,0,255)
-                for i in self.STAR():
-                    self["b:"] = TestNode.int_dc(8,0,255)
-
-        r = MyRegion()
-        parse_tree = r.parse(b"\x0a\x0b\x0b")
-
-        self.assertEqual(parse_tree["b:1"],0xb)
-
-    def test_loop_parsing_with_cross_references(self):
-        class MyRegion(Region):
-            def flip(self):
-                self["a"] = TestNode.int_dc(8,0,255)
-                for i in self.STAR():
-                    self["b:"] = TestNode.int_dc(8,self["a"],self["a"])
-
-        r = MyRegion()
-        parse_tree = r.parse(b"\x0a\x0a\x0a")
-
-        self.assertEqual(parse_tree["b:1"], 0xa)
-
-    def test_loop_parsing_with_forward_references(self):
-        class MyRegion(Region):
-            def flip(self):
-                self["a"] = TestNode.int_dc(8,0,255)
-                for i in self.STAR():
-                    self["b:"] = TestNode.int_dc(8,self["c"],self["c"])
-                self["c"] = TestNode.int_dc(8,0,255)
-                for i in self.STAR():
-                    self["d:"] = TestNode.int_dc(8,0,255)
-
-        r = MyRegion()
-        parse_tree = r.parse(b"\x01\x02\x02\x02\x03\x04")
-
-        self.assertEqual(parse_tree["a"], 1)
-        self.assertEqual(parse_tree["b:0"], 2)
-        self.assertEqual(parse_tree["b:1"], 2)
-        self.assertEqual(parse_tree["c"], 2)
-        self.assertEqual(parse_tree["d:0"], 3)
-        self.assertEqual(parse_tree["d:1"], 4)
-
-    def test_nested_loop_parsing(self):
-        class MyRegion(Region):
-            def flip(self):
-                self["a"] = TestNode.int_dc(8, 0, 0)
-                for i in self.STAR():
-                    self["b:"] = TestNode.int_dc(8, 1, 1)
-                    for j in self.STAR():
-                        self["c:"] = TestNode.int_dc(8, 0, 255)
-                    self["d:"] = TestNode.int_dc(8, 2, 2)
-                self["e"] = TestNode.int_dc(8, 3, 3)
-
-        r = MyRegion()
-        parse_tree = r.parse(b"\x00\x01\x69\x69\x02\x01\x69\x02\x03")
-
-        self.assertEqual(parse_tree["a"], 0)
-
-        self.assertEqual(parse_tree["b:0"], 1)
-        self.assertEqual(parse_tree["c:0"], 0x69)
-        self.assertEqual(parse_tree["c:1"], 0x69)
-        self.assertEqual(parse_tree["d:0"], 2)
-
-        self.assertEqual(parse_tree["b:1"], 1)
-        self.assertEqual(parse_tree["c:2"], 0x69)
-        self.assertEqual(parse_tree["d:1"], 2)
-
-        self.assertEqual(parse_tree["e"], 3)
-
-    def test_nested_loop_parsing_with_subregions(self):
-        class MySubRegion(Region):
-            def flip(self):
-                self["a"] = TestNode.int_dc(8, 1, 1)
-                for j in self.STAR():
-                    self["b:"] = TestNode.int_dc(8, 0, 255)
-                self["c"] = TestNode.int_dc(8, 2, 2)
-        class MyRegion(Region):
-            def flip(self):
-                self["a"] = TestNode.int_dc(8, 0, 0)
-                for i in self.STAR():
-                    self["b:"] = MySubRegion()
-                self["c"] = TestNode.int_dc(8, 3, 3)
-
-        r = MyRegion()
-        parse_tree = r.parse(b"\x00\x01\x69\x69\x02\x01\x69\x02\x03")
-
-        self.assertEqual(parse_tree["a"], 0)
-
-        self.assertEqual(parse_tree["b:0/a"], 1)
-        self.assertEqual(parse_tree["b:0/b:0"], 0x69)
-        self.assertEqual(parse_tree["b:0/b:1"], 0x69)
-        self.assertEqual(parse_tree["b:0/c"], 2)
-
-        self.assertEqual(parse_tree["b:1/a"], 1)
-        self.assertEqual(parse_tree["b:1/b:0"], 0x69)
-        self.assertEqual(parse_tree["b:1/c"], 2)
-
-        self.assertEqual(parse_tree["c"], 3)
-
-    # todo: write tests for state variables
 
 
 

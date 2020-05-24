@@ -1,5 +1,12 @@
-from Flipside.Stats import Choose
-from Flipside.ManagedParameterClass import *
+from Flipside.util.Stats import Choose
+from Flipside.Interfaces.metainterfaces.ManagedParameterClass import *
+from collections import OrderedDict
+
+__all__ = [
+    "MangleabilityInterface",
+    "MangleHandler"
+]
+
 
 # todo: this needs to be thought out and completed!
 class MangleabilityInterface(ManagedParameterClass,globaltype=True):

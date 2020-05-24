@@ -1,5 +1,5 @@
 from unittest import TestCase
-from Flipside.Data import Data
+from Flipside.util.Data import Data
 #import Flipside
 
 class TestData(TestCase):
@@ -40,6 +40,13 @@ class TestData(TestCase):
         d.add('10101')
         d.align_to(8,1)
         self.assertEqual(d.to01(),'10101111')
+
+    def test_equivalence(self):
+        d = Data()
+        d.add("1010")
+        self.assertEqual(d, Data("1010"))
+
+
 
     def test_display(self):
         d = Data()

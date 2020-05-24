@@ -1,4 +1,4 @@
-from Flipside.Types import *
+from Flipside.util.Types import *
 import sys
 import textwrap
 
@@ -26,22 +26,20 @@ def ExceptionDomain(cls):
         cls = type(cls.__name__,(ExcTree,),cls.__dict__.copy())
     cls.__is_exception_domain__ = True
 
-    # Only export the name if the base of the exception tree is in the root namespace of the module
-    parent = cls.__exception_tree_parent__
-    rootnode = cls if parent is None else parent
-    if parent is not None:
-        while parent is not None:
-            rootnode = parent
-            parent = parent.__exception_tree_parent__
-    if rootnode is not None and rootnode.__name__ not in sys.modules[rootnode.__module__].__dict__:
-        return AbstractException(cls)
+    # this is deprecated, because the Export() functionality breaks static analyzers and also makes the code
+    # more difficult to read. Unfortunate, because I was fond of the Export functionality, but oh well.
+    #
+    # # Only export the name if the base of the exception tree is in the root namespace of the module
+    # parent = cls.__exception_tree_parent__
+    # rootnode = cls if parent is None else parent
+    # if parent is not None:
+    #     while parent is not None:
+    #         rootnode = parent
+    #         parent = parent.__exception_tree_parent__
+    # if rootnode is not None and rootnode.__name__ not in sys.modules[rootnode.__module__].__dict__:
+    #     return Export(AbstractException(cls))
 
     return AbstractException(cls)
-
-textwrapper = textwrap.TextWrapper()
-textwrapper.width = 100
-textwrapper.initial_indent = "|   "
-textwrapper.subsequent_indent = "|   "
 
 
 class ExcTreeMeta(FlipsideType):
@@ -85,11 +83,25 @@ class ExcTreeMeta(FlipsideType):
         #                           "__all_exception_tree_parents__" : None,
         #                           "__init_short_circuited__" : False
         #                       })
-        attrs["__exception_tree_parent__"] = None
-        attrs["__all_exception_tree_parents__"] = None
-        attrs["__is_abstract_exception__"] = False
-        attrs["__is_exception_domain__"] = False
+        default_values = {
+            "__exception_tree_parent__" : None,
+            "__all_exception_tree_parents__" : None,
+            "__is_abstract_exception__" : False,
+            "__is_exception_domain__" : False
+        }
+        for attrname, default_value in default_values.items():
+            attrs[attrname] = default_value
+
+        extra_instance_variables = attrs["__extra_instance_variables__"].copy() if "__extra_instance_variables__" in attrs else {}
+        for cls in bases:
+            extra_instance_variables = {**extra_instance_variables, **(cls.__extra_instance_variables__
+                                        if hasattr(cls, "__extra_instance_variables__") else {})}
+
+        attrs["__slots__"] = list(extra_instance_variables.keys())
+
         ret = super().__new__(mcs,name,bases,attrs)
+        for iv_name, iv_default_value in extra_instance_variables.items():
+            setattr(ret, iv_name, iv_default_value)
         for attrname, attr in attrs.items():
             if isinstance(attr,type) and not attrname.startswith("__"):
                 if not hasattr(attr,"__is_exctree__"):
@@ -102,16 +114,29 @@ class ExcTreeMeta(FlipsideType):
         #     ret.__init_short_circuited__ = False
         return ret
 
+
+# todo: research a way to specify a "detailed exception information" method such that the implementer can raise an
+#       exception with detailed_exception_string=some_format_string, detailed_exception_args=[some_format_args] and
+#       this detailed exception format string will only be evaluated and generated if and when the exception is
+#       being displayed to the user.
+
 class ExcTree(FlipsideObject,Exception,metaclass=ExcTreeMeta,globaltype=True):
     __is_exctree__ = True
-    def __init__(self,*args):
+    __extra_instance_variables__ = {}
+
+    textwrapper = textwrap.TextWrapper()
+    textwrapper.width = 100
+    textwrapper.initial_indent = "|   "
+    textwrapper.subsequent_indent = "|   "
+
+    def __init__(self, *args, pretty_print=False):
         if len(args)>0 and type(args[0]) != str:
             Exception.__init__(self,*args)
             return
         msg = None if len(args)==0 else args[0]
         if self.__is_abstract_exception__:
             _short_circuited_call_method(self,msg)
-        global textwrapper
+
         exception_hierarchy = ".".join(
             list(
                 reversed(
@@ -125,6 +150,9 @@ class ExcTree(FlipsideObject,Exception,metaclass=ExcTreeMeta,globaltype=True):
             msg = "\n\n{}\n{}".format("="*len(exception_hierarchy),exception_hierarchy)
         else:
             msg = "\n\n{}\n| {}:\n".format("="*(3+len(exception_hierarchy)),
-                                             exception_hierarchy)+"\n".join(textwrapper.wrap(msg))
+                                             exception_hierarchy)+"\n".join(self.textwrapper.wrap(msg))
         Exception.__init__(self,msg)
-        self.has_run_init = True
+
+    # This is just to get rid of those pesky static analysis highlights.
+    def __getattribute__(self, key):
+        return object.__getattribute__(self, key)

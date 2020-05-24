@@ -1,6 +1,6 @@
 import numpy
-from Flipside.DataClass import *
-from Flipside.BasicSyntax import *
+from Flipside.trash.DataClass import *
+from Flipside.util.BasicSyntax import *
 
 # _REPEAT(8) -> repeat anywhere from 0 to infinity times, avg 8
 # _REPEAT(8,1) -> repeat anywhere from 1 to infinity times, avg 8

@@ -1,5 +1,5 @@
 from unittest import TestCase
-from Flipside.Stats import *
+from Flipside.util.Stats import *
 
 
 class TestStats(TestCase):

@@ -1,4 +1,4 @@
-from Flipside.Interfaces.DependencyManagement import *
+from Flipside.Interfaces.metainterfaces.DependencyManagement import *
 import copy
 from collections import defaultdict
 
@@ -8,7 +8,7 @@ class StateVariableOp(Op,globaltype=True):
 class StateVariableMeta(LazyContainerMeta,globaltype=True):
     __opclass__ = StateVariableOp
 
-class StateVariable(ProxyTypedLazyContainer,DependencyManagementInterface,globaltype=True):
+class StateVariable(ProxyTypedLazyContainer, AcyclicDependencyTreeNode, globaltype=True):
 
     __transparently_dereference_for_user__ = True
 

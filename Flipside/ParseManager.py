@@ -3,8 +3,8 @@ from Flipside.Node import *
 # todo: replace this with built in python linked list implementation
 class LinkedList(ManagedParameterClass):
 
-    next = InstanceVariable(None, typing=[type(None),Types.get_global_type("ParseNode")])
-    prev = InstanceVariable(None, typing=[type(None),Types.get_global_type("ParseNode")])
+    next = InstanceVariable(None, typing=[type(None), Types.get_global_type("ParseNode")])
+    prev = InstanceVariable(None, typing=[type(None), Types.get_global_type("ParseNode")])
 
     # This linked list features O(1) tail tracking. Here is how it works:
     #    - for the head element, _head is None, and _tail points to the tail
@@ -12,8 +12,8 @@ class LinkedList(ManagedParameterClass):
     #    - each element obtains the tail in either 1 or 2 accesses by using the head as an authority on the current tail node
     # This comes at the cost that we cannot prepend without breaking this functionality. I wonder if there's a better implementation?
     # todo: There is a better implementation it turns out. We can use sentinel nodes at the head and tail.
-    _head = InstanceVariable(None, typing=[type(None),Types.get_global_type("ParseNode")])
-    _tail = InstanceVariable(None, typing=[type(None),Types.get_global_type("ParseNode")])
+    _head = InstanceVariable(None, typing=[type(None), Types.get_global_type("ParseNode")])
+    _tail = InstanceVariable(None, typing=[type(None), Types.get_global_type("ParseNode")])
 
     @property
     def head(self):
@@ -248,7 +248,7 @@ class ParseScope(ManagedParameterClass, globaltype=True):
 
     # Contains the _REPEAT element that this ParseScope is scoped to. If this is None, then this ParseScope is
     # the top parsing scope.
-    repeat_element = Parameter(None,typing=[type(None),Types.get_global_type("_REPEAT")])
+    repeat_element = Parameter(None, typing=[type(None), Types.get_global_type("_REPEAT")])
 
     # contains a stack of ParseZone and ParseScope objects
     stack = InstanceVariable([])

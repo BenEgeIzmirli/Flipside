@@ -61,7 +61,7 @@ if DYNAMIC_RESOLUTION:
         f.write(dynamic_resolution_filecontent)
     sys.exit()
 
-from Flipside._ExceptionTree import FlipsideExceptions,OtherExceptions
+from Flipside.trash._ExceptionTree import FlipsideExceptions,OtherExceptions
 
 baseflipsideexception_str = """
 

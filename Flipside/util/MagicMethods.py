@@ -1,4 +1,16 @@
 
+__all__ = [
+    "magic_methods",
+    "CONSTRAINING_METHODS",
+    "LAZY_METHODS",
+    "LAZY_METHOD_ORDER_OF_OPERATIONS",
+    "LAZY_METHOD_SINGULAR_OPERATIONS",
+    "generate_opstring",
+    "IOPS_TO_OPS",
+    "OPS_TO_IOPS",
+    "OperationsNullDefinedObject"
+]
+
 # All magic methods that exist in Python, compiled from:
 # https://docs.python.org/3/reference/datamodel.html#special-method-names
 #
@@ -303,4 +315,43 @@ IOPS_TO_OPS = {
 }
 
 OPS_TO_IOPS = {v:k for k,v in IOPS_TO_OPS.items()}
+
+
+# This is a class that defines most magic methods to a null operation, just to keep the static analyzers of the world
+# happy. Otherwise they show highlights everywhere we try to do operations between InstanceVariable objects.
+class OperationsNullDefinedObject:
+    __bool__ = __contains__ = __index__ = __ge__ = __gt__ = __le__ = __lt__ = __ne__ = __abs__ = \
+    __add__ = __and__ = __bytes__ = __ceil__ = __complex__ = __divmod__ = __float__ = __floor__ = \
+    __floordiv__ = __int__ = __invert__ = __len__ = __lshift__ = __matmul__ = __mod__ = __mul__ = \
+    __neg__ = __or__ = __pos__ = __pow__ = __radd__ = __rand__ = __rdivmod__ = __rfloordiv__ = \
+    __rlshift__ = __rmatmul__ = __rmod__ = __rmul__ = __ror__ = __round__ = __rpow__ = __rrshift__ = \
+    __rshift__ = __rsub__ = __rtruediv__ = __rxor__ = __sub__ = __truediv__ = __xor__ = __setitem__ = \
+    __getitem__ = __delitem__ = lambda *args, **kwargs: None
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 

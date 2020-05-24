@@ -1,4 +1,10 @@
-from Flipside.Interfaces.DependencyManagement import *
+from Flipside.Interfaces.metainterfaces.ManagedParameterClass import *
+from Flipside.Interfaces.metainterfaces.DependencyManagement import AcyclicDependencyTreeNode
+
+__all__ = ["ParseabilityInterface"]
+
+
+# todo: this neds to inherit from AcyclicDependencyTreeNode because it relies on self.dependencies in the parse_mode setter
 
 class ParseabilityInterface(ManagedParameterClass):
 
@@ -15,22 +21,21 @@ class ParseabilityInterface(ManagedParameterClass):
     # for parseable objects with nondeterministic values.
     nondeterministic = False
 
-    _parse_mode = InstanceVariable(False, typing=[bool])
-
-    def _get_parse_mode(self):
-        return self._parse_mode
-    def _set_parse_mode(self ,newval):
+    def _set_parse_mode(self, newval):
         self._parse_mode = newval
-        if isinstance(self,DependencyManagementInterface):
+        if isinstance(self, AcyclicDependencyTreeNode):
             for attr in self.dependencies.values():
                 # We can shortcut like this because the setter is recursive, so if parse_mode already has the desired
                 # value for this dependency, then all child dependencies will also have the desired value.
                 if attr.parse_mode != newval:
                     attr.parse_mode = newval
-    parse_mode = property(_get_parse_mode ,_set_parse_mode)
+    parse_mode = CachedProperty(setter=_set_parse_mode, default=False, typing=bool)
+    # todo: replace this with CachedParameter, after MPC is updated to support setters in CachedParameters
 
-    # with this function, the .value attribute of this object will raise an UnassignedValue exception if we are in
-    # parsing mode, if this object is nondeterministic. It will also raise a
+    # with this function, the .value attribute of this object will raise an UnassignedValueException if we are in
+    # parsing mode, if:
+    #     - this object is nondeterministic, OR
+    #     - any recursively-enumerated dependency of this object is nondeterministic
     def should_generate_values(self):
         if self.nondeterministic:
             return not self.parse_mode
@@ -40,3 +45,46 @@ class ParseabilityInterface(ManagedParameterClass):
     # and return the object.
     def give_dataobj(self):
         raise NotImplementedError()
+
+    # given a Data object, evaluate how many bits you can claim as yours from the parsing tape. The consumed bits
+    # will later be validated by match_validate.
+    #
+    # Return None for a negative consume operation (for instance, not enough bits, or you were expecting a GUID
+    # but the data is not in GUID format, etc), and a nonnegative integer for a successful consume operation that
+    # consumes 0 or more bits from the tape.
+    def match_consume(self,dataobj):
+        raise NotImplementedError()
+
+    # given a Data object, evaluate whether the data contained within it is valid for your object type. For instance,
+    # if you are expecting the contents of the consumed bits to be a hexadecimal ascii string corresponding to a
+    # particular number, check whether the string is all ascii characters (if that wasn't already checked by
+    # match_consume), then check whether the integer version of that number is equal to the number you were expecting.
+    #
+    # Return None for a negative validation result, and the internal value for a positive validation result.
+    # The internal value should be what the user "means" when they reference this object in the flipfunction. For
+    # instance, for an ascii representation of a numeric object, even if the final representation is an ascii string,
+    # when the user references the object they will be referring to the integer value represented by the ascii.
+    def match_validate(self,dataobj):
+        raise NotImplementedError()
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

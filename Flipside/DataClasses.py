@@ -1,10 +1,10 @@
-from Flipside.DataClass import *
-from Flipside.Exceptions import EmptyNodeError
+from Flipside.trash.DataClass import *
+from Flipside.util.Exceptions import EmptyNodeError
 import random
 #from Flipside.Config import Config
-from Flipside.UnicodeSubstitutions import *
-from Flipside.Stats import *
-from Flipside.BasicSyntax import *
+from Flipside.util.UnicodeSubstitutions import *
+from Flipside.util.Stats import *
+from Flipside.util.BasicSyntax import *
 
 # TODO: make Number documentation with visuals for strict, lean, etc (also tests)
 class Number(DataClass, baseclass=True):

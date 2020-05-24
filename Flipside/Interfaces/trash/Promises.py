@@ -1,5 +1,7 @@
+from Flipside.Interfaces.metainterfaces.ManagedParameterClass import *
 
-from Flipside.ManagedParameterClass import *
+__all__ = ["Promise","PromiseConsumer"]
+
 
 class Promise(ManagedParameterClass, globaltype=True):
     ready_to_resolve = InstanceVariable(False,typing=[bool])

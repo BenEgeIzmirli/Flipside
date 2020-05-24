@@ -1,7 +1,7 @@
 from unittest import TestCase
-from Flipside.DataClass import *
-from Flipside.ManagedParameterClass import _None
-from Flipside.Data import *
+from Flipside.trash.DataClass import *
+from Flipside.Interfaces.metainterfaces.ManagedParameterClass import _None
+from Flipside.util.Data import *
 
 
 class TestDataClass(TestCase):

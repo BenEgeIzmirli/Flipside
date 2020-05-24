@@ -1,5 +1,5 @@
 from Flipside.ParseManager import *
-import copy
+
 
 class AssignmentExpression(ManagedParameterClass,globaltype=True):
     parent_region = Parameter(typing=[Types.get_global_type("Region")])
@@ -7,7 +7,7 @@ class AssignmentExpression(ManagedParameterClass,globaltype=True):
     newvalue = Parameter()
 
     def give_assignment_pair(self):
-        if Types.instancecheck(self.newvalue,"Region"):
+        if Types.instancecheck(self.newvalue, "Region"):
             self.parent_region
 
 

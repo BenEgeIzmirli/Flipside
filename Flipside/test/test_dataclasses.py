@@ -1,6 +1,6 @@
 from unittest import TestCase
 from Flipside.DataClasses import *
-from Flipside.Data import Data
+from Flipside.util.Data import Data
 
 class TestDataClasses(TestCase):
     def test_laziness(self):

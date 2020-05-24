@@ -1,4 +1,4 @@
-from Flipside.Stats import Choose
+from Flipside.util.Stats import Choose
 from Flipside.Interfaces.Parseability import *
 
 class DataClass(DependencyManagementInterface,

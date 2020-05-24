@@ -1,27 +1,30 @@
 from bitarray import bitarray
-import Flipside.Types as Types
+import Flipside.util.Exceptions as Exceptions
+import Flipside.util.Types as Types
 
 # TODO: add encoding option to String class
 
 class Data(bitarray):
     def add(self, num, bits=None):
-        if type(num) == int:
+        if isinstance(num, int):
             if num < 0:
-                raise Exception("Only positive values can be appended to Data class")
+                raise Exceptions.Data.InvalidIntegerException("Only positive values can be appended to Data class")
             if bits == None:
-                raise Exception("Must specify number of bits when adding an integer")
+                raise Exceptions.Data.InvalidBitnumException("Must specify number of bits when adding an integer")
             if num >= 2 ** bits:
-                raise Exception("The number {} cannot fit in {} bits.".format(num, bits))
-            self.extend(format(num, "0{}b".format(bits)))
-        elif type(num) == str:
+                raise Exceptions.Data.InvalidBitnumException(f"The number {num} cannot fit in {bits} bits.")
+            self.extend(format(num, f"0{bits}b"))
+        elif isinstance(num, str):
             self.extend(num)
-        elif type(num) == bytes:
+        elif isinstance(num, bytes):
             self.frombytes(num)
+        # For the following two cases, even though static analysis highlights this, it actually works, because the C
+        # implementation of bitarray interprets any += operation as changing the object's value, regardless of whether
+        # or not the object reference is a local variable.
         elif isinstance(num, Data):
-            # self.__add__(num)
-            self.extend(num.to01())
+            self += num
         elif Types.instancecheck(num, "LazyContainer"):
-            self.extend(num.give_dataobj().to01())
+            self += num.give_dataobj()
         elif num == None:
             pass
         else:
