@@ -34,7 +34,8 @@ class LazyContainer(AcyclicDependencyTreeNode,
                 )
             return self.value
         ret = self.new_value()
-        if isinstance(self,StaticallyTypedLazyContainer) and not isinstance(ret,self.datatype):
+        ret_datatype = ret.datatype if isinstance(ret, LazyContainer) else type(ret)
+        if isinstance(self,StaticallyTypedLazyContainer) and ret_datatype != self.datatype:
             raise Exceptions.Interfaces.LazyContainer.StaticTypeException(
                 f"The new_value function of the StaticallyTypedLazyContainer object {self} returned a value ({ret}) " +
                 f"which was incongruous with its statically defined datatype of {self.datatype}."
@@ -55,17 +56,17 @@ class LazyContainer(AcyclicDependencyTreeNode,
                 f"It was attempted to determine the datatype of the object {self} before the object was solidified."
             )
 
-    def __mpc_isinstance__(self, othertype):
-        assert isinstance(othertype, type)
-        if issubclass(othertype, LazyContainer):
-            return isinstance(self, othertype)
+    def __mpc_isinstance__(self, typetuple):
+        if any(issubclass(othertype, LazyContainer) for othertype in typetuple):
+            return True
         try:
             datatype = self.datatype
         except (Exceptions.ManagedParameterClass.InstanceVariable.UnassignedValueException,
                 Exceptions.Interfaces.LazyContainer.UnresolvedDatatypeException):
-            # If the datatype is unresolved, we can pretend everything's ok. The typing mismatch will be caught later.
+            # If the value isn't yet assigned, or if the datatype is unresolved, we can pretend everything's ok. The
+            # typing mismatch will be caught later.
             return True
-        return issubclass(datatype, othertype)
+        return issubclass(datatype, typetuple)
 
     # # This is added for compatibility with the Region object in Flipside. I know it's not ideal, but I feel that
     # # it's the most elegant solution. Otherwise, Region would have to monkey-patch all LazyContainer objects with

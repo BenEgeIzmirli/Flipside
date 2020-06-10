@@ -88,7 +88,6 @@ class TestTransparentWrapper(TestCase):
 
     def test_nesting(self):
         class StaticallyTypedToInt(StaticallyTypedTransparentWrapper):
-            verbosity = 3
             datatype = int
             v = Parameter(typing=int)
             def new_value(self):

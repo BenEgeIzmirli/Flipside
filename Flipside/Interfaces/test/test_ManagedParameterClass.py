@@ -1,8 +1,25 @@
 from unittest import TestCase
+# import cProfile
+# import pstats
+import cProfile, pstats
+import time
 from Flipside.Interfaces.metainterfaces.ManagedParameterClass import *
 import Flipside.util.Exceptions as Exceptions
 
 class TestManagedParameterClass(TestCase):
+
+    # def setUp(self):
+    #     self.pr = cProfile.Profile()
+    #     print("\n<<<---")
+    #     self.pr.enable()
+    #
+    # def tearDown(self):
+    #     p = pstats.Stats(self.pr)
+    #     p.strip_dirs()
+    #     p.sort_stats('cumulative')
+    #     p.print_stats("ManagedParameterClass.py:")
+    #     print("\n--->>>")
+
     def test_basic(self):
         class mpc(ManagedParameterClass):
             a = Parameter()
@@ -145,6 +162,25 @@ class TestManagedParameterClass(TestCase):
         self.assertEqual(m.b,5)
         self.assertEqual(m._b,5)
 
+    def test_mandatoryinheritance_property_callbacks(self):
+        class mpc(ManagedParameterClass):
+            a = Parameter()
+            @MPC_MandatoryInheritance_SetterCallback
+            def store_stringified(self, attrname, tentative_value):
+                return repr(tentative_value)
+
+        class mpc2(mpc, inherit_callbacks=False):
+            b = Parameter()
+
+        m = mpc(3)
+        self.assertEqual(m.a,"3")
+        self.assertEqual(m._a,"3")
+        m = mpc2(3,5)
+        self.assertEqual(m.a,"3")
+        self.assertEqual(m._a,"3")
+        self.assertEqual(m.b,"5")
+        self.assertEqual(m._b,"5")
+
     def test_property_callbacks_chaining(self):
         class increment_value_by_1_when_setting(ManagedParameterClass):
             @MPC_SetterCallback
@@ -255,9 +291,6 @@ class TestManagedParameterClass(TestCase):
             def convert_to_mpc2(self):
                 return mpc2(self.c)
 
-
-
-
     def test_immutability(self):
         class mpc1(ManagedParameterClass):
             a = Parameter(immutable=True)
@@ -326,62 +359,196 @@ class TestManagedParameterClass(TestCase):
         del m.c
         self.assertEqual(m.s, "_c_deller")
 
-    def test_underscored_managed_attributes(self):
-        class mpc(ManagedParameterClass):
-            u0 = Parameter("",typing=str)
-            _u1 = Parameter("",typing=str)
-            __u2 = Parameter("",typing=str)
-            ___u3 = Parameter("",typing=str)
+    # # This is removed functionality for optimization purposes. To re-enable this functionality, the "del" statement
+    # # right below the _ManagedParameterClass class definition should be removed - that statement removes the custom
+    # # __getattribute__ definition that neuters Python's normal private variable functionality.
+    # def test_underscored_managed_attributes(self):
+    #     class mpc(ManagedParameterClass):
+    #         u0 = Parameter("",typing=str)
+    #         _u1 = Parameter("",typing=str)
+    #         __u2 = Parameter("",typing=str)
+    #         ___u3 = Parameter("",typing=str)
+    #
+    #     m = mpc("0","1","2","3")
+    #     self.assertEqual(repr(m), "mpc(0, 1, 2, 3)")
+    #
+    #     class mpc2(mpc):
+    #         pass
+    #
+    #     m2 = mpc2("0","1","2","3")
+    #     self.assertEqual(repr(m2), "mpc2(0, 1, 2, 3)")
+    #     self.assertEqual(m2.__u2, "2")
 
-        m = mpc("0","1","2","3")
-        self.assertEqual(repr(m), "mpc(0, 1, 2, 3)")
-
-        class mpc2(mpc):
-            pass
-
-        m2 = mpc2("0","1","2","3")
-        self.assertEqual(repr(m2), "mpc2(0, 1, 2, 3)")
-        self.assertEqual(m2.__u2, "2")
+    # def test_mpc_chainmap(self):
+    #     class mpc1(ManagedParameterClass):
+    #         a = InstanceVariable(5, typing=int)
+    #         def modify_stuff(self):
+    #             self.a = 7
+    #             del self.a
+    #             self.a = 5
+    #
+    #     class mpc2(mpc1):
+    #         verbosity = 1
+    #
+    #     class mpc3(mpc2):
+    #         pass
+    #
+    #     m = mpc3()
+    #     for d in m.__mpc_chainmap__.maps:
+    #         print("NEW MAP")
+    #         print("---------------------")
+    #         for k,v in d.items():
+    #             print(k,":",v)
+    #         print()
 
     def test_verbosity_inheritance(self):
+
+        print("TESTING VERBOSITY INHERITANCE")
+        print("-----------------------------")
+
+        print()
+        print("This should print nothing:")
+        print("--------------------------")
         class mpc1(ManagedParameterClass):
             a = InstanceVariable(5, typing=int)
             def modify_stuff(self):
                 self.a = 7
                 del self.a
                 self.a = 5
-
-        class mpc2(mpc1):
-            verbosity = 1
-
-        class mpc3(mpc2):
-            pass
-
-        class mpc4(mpc2):
-            verbosity = 0
-
-        class mpc5(mpc1):
-            verbosity = 9999
-
-        class mpc6(mpc2):
-            verbosity = -1
-
         m1 = mpc1()
         m1.modify_stuff()
+
+        print()
+        print("This should print stuff for mpc2 only:")
+        print("--------------------------------------")
+        class mpc2(mpc1):
+            verbosity = 1
         m2 = mpc2()
         m2.modify_stuff()
+
+        print()
+        print("This should print stuff for mpc3 only:")
+        print("--------------------------------------")
+        class mpc3(mpc2):
+            pass
         m3 = mpc3()
         m3.modify_stuff()
-        m4 = mpc4()
-        m4.modify_stuff()
+
+        print()
+        print("This should print stuff for mpc5 only:")
+        print("--------------------------------------")
+        class mpc5(mpc2):
+            synchronize_child_verbosities = False
+            b = InstanceVariable(typing=mpc1)
+            def test_synchronization(self):
+                return self.b.a
+        m5 = mpc5()
+        m5.b = mpc1()
+        m5.test_synchronization()
+
+        print()
+        print("This should print nothing:")
+        print("--------------------------")
+        class mpc5(mpc2):
+            verbosity = 0
         m5 = mpc5()
         m5.modify_stuff()
+
+        print()
+        print("This should print stuff for mpc6 only:")
+        print("--------------------------------------")
+        class mpc6(mpc1):
+            verbosity = 9999
         m6 = mpc6()
         m6.modify_stuff()
 
+        print()
+        print("This should print nothing:")
+        print("--------------------------------------")
+        class mpc7(mpc2):
+            verbosity = -1
+        m7 = mpc7()
+        m7.modify_stuff()
 
+    # def test_list_and_dict_instancevariables(self):
+    #     class MPC(ManagedParameterClass):
+    #         lstparam = ListParameter(typing=int)
+    #         dctparam = DictParameter(typing=[(str,int)])
+    #         lstiv = ListInstanceVariable(typing=int)
+    #         dctiv = DictInstanceVariable(typing=[(str,int)])
+    #         def summer2020(self):
+    #             return sum(self.lstparam) + sum(self.dctparam.values()) + sum(self.lstiv) + sum(self.dctiv.values())
+    #
+    #     m = MPC([1,2,3], {"a":4})
+    #
+    #     # todo: check m.varspec["lstiv"] data type is a structure of TypingAssertion objects, same for dctiv
+    #
+    #     m.lstiv = [5,6]
+    #     m.dctiv = {"b":7}
+    #     self.assertIsInstance(m._lstiv, MPCList)
+    #     self.assertIsInstance(m._dctiv, MPCDict)
 
+    def test_overhead(self):
+        class MPC1(ManagedParameterClass):
+            a = InstanceVariable(5)
+        class MPC2(MPC1):
+            b = InstanceVariable(typing=int)
+            @MPC_GetterCallback
+            def increment_all_int_values_by_one_on_get(self, attrname, tentative_value):
+                if isinstance(tentative_value, int):
+                    return tentative_value + 1
+                return tentative_value
+        class MPC3(MPC2):
+            c = InstanceVariable(typing=str, validation_callback=lambda s: "e" in s)
+            @MPC_SetterCallback
+            def add_marker_to_all_str_values_on_set(self, attrname, tentative_value):
+                if isinstance(tentative_value, str):
+                    return tentative_value + " marker"
+                return tentative_value
 
+        class Basic:
+            def __init__(self):
+                self.a = 3
+
+        start = time.time()
+        for i in range(100000):
+            b = Basic()
+        reference_construction_time = time.time()-start
+        #print(f"reference construction time: {reference_construction_time}")
+
+        start = time.time()
+        pr = cProfile.Profile()
+        pr.enable()
+        for i in range(100000):
+            m = MPC3()
+        pr.disable()
+        ps = pstats.Stats(pr)
+        ps.strip_dirs()
+        ps.sort_stats("cumtime")
+        #ps.print_stats()
+        construction_time = time.time()-start
+        #print(f"construction time: {construction_time}")
+
+        print(f"### INITIALIZATION PERFORMANCE RATIO: {construction_time/reference_construction_time}")
+
+        b = Basic()
+        m = MPC3()
+
+        start = time.time()
+        for i in range(100000):
+            v = b.a
+        reference_variable_access_time = time.time()-start
+        #print(f"reference variable access time: {reference_variable_access_time}")
+
+        start = time.time()
+        for i in range(100000):
+            v = m.a
+        variable_access_time = time.time()-start
+        #print(f"reference variable access time: {variable_access_time}")
+
+        print(f"### VARIABLE ACCESS PERFORMANCE RATIO: {variable_access_time/reference_variable_access_time}")
+
+        # todo: add checks for performance of accessing typed variables
 
 
 

@@ -3,6 +3,7 @@ import sys
 import textwrap
 
 __all__ = [
+    "FatalException",
     "AbstractException",
     "ExceptionDomain",
     "ExcTree",
@@ -11,9 +12,17 @@ __all__ = [
 
 class ExceptionDomainMisuseException(Exception):
     pass
+
+
 def _short_circuited_call_method(self,*args,**kwargs):
     raise ExceptionDomainMisuseException("It is illegal to instantiate an exception class marked as an AbstractException.\\n" +
                                    "Exception domains are abstract base classes and may only be used for exception handling.")
+
+# todo: This is basically just a guideline at this point... I need to find a way to make FatalException non-catchable.
+#       Maybe with sys.exit()?
+def FatalException(cls):
+    cls.__is_fatal_exception__ = True
+    return cls
 
 def AbstractException(cls):
     # this short circuiting ensures that an ExceptionDomainMisuseException is raised if the user tries
@@ -92,10 +101,13 @@ class ExcTreeMeta(FlipsideType):
         for attrname, default_value in default_values.items():
             attrs[attrname] = default_value
 
-        extra_instance_variables = attrs["__extra_instance_variables__"].copy() if "__extra_instance_variables__" in attrs else {}
+        if "__exctree_extra_instance_variables__" in attrs:
+            extra_instance_variables = attrs["__exctree_extra_instance_variables__"].copy()
+        else:
+            extra_instance_variables = {}
         for cls in bases:
-            extra_instance_variables = {**extra_instance_variables, **(cls.__extra_instance_variables__
-                                        if hasattr(cls, "__extra_instance_variables__") else {})}
+            extra_instance_variables = {**extra_instance_variables, **(cls.__exctree_extra_instance_variables__
+                                        if hasattr(cls, "__exctree_extra_instance_variables__") else {})}
 
         attrs["__slots__"] = list(extra_instance_variables.keys())
 
@@ -122,7 +134,7 @@ class ExcTreeMeta(FlipsideType):
 
 class ExcTree(FlipsideObject,Exception,metaclass=ExcTreeMeta,globaltype=True):
     __is_exctree__ = True
-    __extra_instance_variables__ = {}
+    __exctree_extra_instance_variables__ = {}
 
     textwrapper = textwrap.TextWrapper()
     textwrapper.width = 100

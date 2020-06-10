@@ -1,6 +1,8 @@
 import builtins
 import sys
 from collections import defaultdict
+import Flipside.Config as Config
+# from Flipside.util.Verbosity import VerbosityType, VerbosityObject
 
 __all__ = [
     "TypePromise",
@@ -13,6 +15,7 @@ __all__ = [
 ]
 
 
+# This can't be defined in Exceptions.py because it relies on Types.py for the ExcTree class definition.
 class TypeNameClashException(Exception):
     pass
 
@@ -46,14 +49,26 @@ def instancecheck(instance,typename):
         return False
     return isinstance(instance,typ)
 
-class _FlipsideMetaclass(type):
+
+class FlipsideTypeMeta(type):
     def __new__(mcs, name, bases, attrs, **kwargs):
+
         # todo: replace this logic with Export(). To do this, comment the four lines below...
         if "__module__" in attrs and attrs["__module__"] != "__main__":
             module = sys.modules[attrs["__module__"]]
         else:
             module = None
+
+        if "verbosity" not in attrs:
+            if name in ("FlipsideType", "FlipsideObject"):
+                attrs["verbosity"] = Config.DEFAULT_VERBOSITY
+            else:
+                attrs["verbosity"] = max(base.verbosity for base in bases
+                                         if issubclass(base, FlipsideType)
+                                         or issubclass(base, FlipsideObject))
+
         ret = super().__new__(mcs, name, bases, attrs)
+
         if "globaltype" in kwargs and kwargs["globaltype"]:
             if name in _global_typedict:
                 raise TypeNameClashException("A type with the name {} has already been defined.".format(name))
@@ -69,12 +84,15 @@ class _FlipsideMetaclass(type):
                     module.__all__ = []
                 if name not in module.__all__:
                     module.__all__.append(name)
+
         return ret
 
-class FlipsideType(_FlipsideMetaclass, metaclass=_FlipsideMetaclass, globaltype=True):
+
+class FlipsideType(FlipsideTypeMeta, metaclass=FlipsideTypeMeta, globaltype=True):
     pass
 
-class FlipsideObject(object, metaclass=FlipsideType, globaltype=True):
+
+class FlipsideObject(metaclass=FlipsideType, globaltype=True):
     pass
 
 

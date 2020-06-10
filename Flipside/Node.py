@@ -20,9 +20,12 @@ class Node(LazyContainer,
     proxytype_attrname = "data"
 
     parent_traversable = Parameter(typing=Traversable)
-    # We keep the parent_region as an InstanceVariable instead of a Parameter to accomodate the unit tests.
+
+    # We keep the parent_region as an InstanceVariable instead of a Parameter to accommodate the unit tests.
     parent_region = InstanceVariable(typing=Types.get_global_type("Region"))
+
     data = InstanceVariable(typing=LazyContainer)
+
     expired = InstanceVariable(False,typing=bool)
 
     def expire(self,newnode):
@@ -162,7 +165,6 @@ class Node(LazyContainer,
         if self.expired:
             return self.data.__oprepr__()
         return self.lookup_identifier
-
 
 
 class NodeWrapper(Node, TransparentWrapper, globaltype=True):

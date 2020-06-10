@@ -29,23 +29,17 @@ class TransparentWrapperMeta(ManagedParameterClassMeta, globaltype=True):
 
     @classmethod
     def do_lazy_operation(mcs, funcname):
-        _opclass = []
         def lazy_do(self, *args):
-            opclass = _opclass[0] if len(_opclass) else mcs.get_opclass()
-            synchronize_child_verbosities = self.synchronize_child_verbosities
-            verbosity = self.verbosity
-            if synchronize_child_verbosities:
-                old_verbosity = opclass.verbosity
-                if verbosity > old_verbosity:
-                    opclass.verbosity = verbosity
-            ret = opclass(self, funcname)
-            if synchronize_child_verbosities:
-                opclass.verbosity = old_verbosity
-                ret.verbosity = verbosity
+            if len(self._opclass_cache):
+                opclass = self._opclass_cache[0]
+            else:
+                opclass = mcs.get_opclass()
+                self._opclass_cache.append(opclass)
+            ret = opclass(self, funcname, verbosity=self.verbosity)
             ret.set_args(*args)
             if self.verbosity > 2:
                 # todo: convert these to logging calls
-                print(f"Lazily evaluating {self}.{funcname}({', '.join([repr(arg) for arg in args])}")
+                print(f"Lazily evaluating {self}.{funcname}({', '.join([repr(arg) for arg in args])})")
             return ret
         return lazy_do
 
@@ -60,10 +54,14 @@ class TransparentWrapperMeta(ManagedParameterClassMeta, globaltype=True):
         return do_now
 
     @classmethod
-    def hook_magic_methods(mcs, attrs, do_lazy_evaluation=True):
+    def hook_magic_methods(mcs, attrs, do_lazy_evaluation=True, all_methods_lazy=False):
         if do_lazy_evaluation:
-            lazy_methods = LAZY_METHODS
-            constraining_methods = CONSTRAINING_METHODS
+            if all_methods_lazy:
+                lazy_methods = LAZY_METHODS + CONSTRAINING_METHODS
+                constraining_methods = []
+            else:
+                lazy_methods = LAZY_METHODS
+                constraining_methods = CONSTRAINING_METHODS
         else:
             lazy_methods = []
             constraining_methods = LAZY_METHODS + CONSTRAINING_METHODS
@@ -86,9 +84,16 @@ class TransparentWrapperMeta(ManagedParameterClassMeta, globaltype=True):
 class _TransparentWrapper(TransparentObjectInterface, metaclass=TransparentWrapperMeta):
 
     __tw_do_lazy_evaluation__ = True
+    __tw_all_methods_lazy__ = False
 
     @staticmethod
-    def __meta_new_callback__(mcs, name, bases, attrs, **kwargs):
+    def __mpc_meta_new_callback__(mcs, name, bases, attrs, **kwargs):
+
+        # This contains the lazy operation class as resolved by the get_opclass function. Looking up the opclass this
+        # way is more efficient because the opclass will not change for any one class definition, so we can avoid the
+        # function call to get_opclass for every lazy operation.
+        attrs["_opclass_cache"] = []
+
         for base in bases:
             if hasattr(base, "_magic_methods_to_not_override"):
                 attrs["_magic_methods_to_not_override"] = base._magic_methods_to_not_override.copy()
@@ -97,16 +102,20 @@ class _TransparentWrapper(TransparentObjectInterface, metaclass=TransparentWrapp
             attrs["_magic_methods_to_not_override"] = []
 
         lazy = True
+        all_lazy = False
         if "__tw_do_lazy_evaluation__" in attrs:
             lazy = attrs["__tw_do_lazy_evaluation__"]
+            all_lazy = attrs["__tw_all_methods_lazy__"]
         else:
             for base in bases:
                 base_lazy = getattr(base,"__tw_do_lazy_evaluation__",None)
+                base_all_lazy = getattr(base,"__tw_all_methods_lazy__",None)
                 if base_lazy is not None:
                     lazy = base_lazy
+                    all_lazy = base_all_lazy
                     break
 
-        mcs.hook_magic_methods(attrs, lazy)
+        mcs.hook_magic_methods(attrs, lazy, all_lazy)
 
     def give_dereferenced_value(self):
         return self.value
@@ -134,7 +143,7 @@ class TransparentWrapper(LazyContainer, _TransparentWrapper, globaltype=True):
     pass
 
 
-class StaticallyTypedTransparentWrapper(StaticallyTypedLazyContainer, _TransparentWrapper, globaltype=True):
+class StaticallyTypedTransparentWrapper(StaticallyTypedLazyContainer, TransparentWrapper, globaltype=True):
     pass
 
 
@@ -173,6 +182,12 @@ class TransparentOperation(TransparentWrapper, globaltype=True):
 
     arg_ct = InstanceVariable(typing=int)
 
+    __mpc_python_init_ok__ = True
+    def __init__(self, *args, verbosity=None, **kwargs):
+        if verbosity is not None:
+            self.verbosity = verbosity
+        super().__init__(*args, **kwargs)
+
     def set_args(self, *args):
         if len(args) not in (0, 1, 2):
             raise Exceptions.TransparentWrapper.ArgumentCountException(str(len(args)))
@@ -180,12 +195,18 @@ class TransparentOperation(TransparentWrapper, globaltype=True):
             setattr(self, f"arg{i}", args[i])
         self.arg_ct = len(args)
 
-    def args(self):
-        return [getattr(self, "arg{}".format(i)) for i in range(self.arg_ct)]
+    def arg_values(self):
+        ret = []
+        for i in range(self.arg_ct):
+            arg = getattr(self, "arg{}".format(i))
+            if isinstance(arg, LazyContainer):
+                arg = arg.value
+            ret.append(arg)
+        return ret
 
     @property
     def datatype(self):
-        val = self._target
+        val = self.target
         if isinstance(val, LazyContainer):
             return val.datatype
         return type(val)
@@ -208,7 +229,7 @@ class TransparentOperation(TransparentWrapper, globaltype=True):
     def new_value(self):
         targetval = self.target.value
         self.validate_datatypes()
-        return getattr(targetval, self.opname)(*self.args())
+        return getattr(targetval, self.opname)(*self.arg_values())
 
     # def is_numeric(self):
     #     # There is no operation that can be applied to a Python number (aside from

@@ -1,114 +1,131 @@
-from Flipside.Interfaces.TransparentWrapper import TransparentOperation
 from Flipside.Node import *
 from Flipside.util.Traversable import Traversable
 from Flipside.Interfaces.metainterfaces.ManagedParameterClass import *
 from Flipside.Interfaces.LazyContainer import LazyContainer
 import Flipside.util.Exceptions as Exceptions
 import Flipside.util.Types as Types
-from redbaron import RedBaron
-import py
+from Flipside.util.Instrumentation import flipside_instrument_function
+
+import pprint
 
 __all__ = [
     "Region"
 ]
 
-def replace_all_local_variables_with_state_variables(func, statevar_name):
-    func_red = RedBaron(str(py.code.Source(func.__code__)))
-
-    # This will hold a mapping of original local variable names to modified local variable names.
-    changed_varnames = {}
-
-    selfvarname, *vars_declared_in_arguments = [argument.target.value for argument in func_red[0].arguments]
-
-    # We need to account for state for these argument variables too, because they are locally scoped variables
-    for varname in vars_declared_in_arguments:
-        changed_varnames[varname] = f"{selfvarname}.{statevar_name}[\"{varname}\"]"
-
-    # Enumerates all AssignmentNode objects that are not of type AtomtrailersNode (to avoid assignments where the
-    # LHS is already of the form "a[b] = ..." or "a.b = ..."), then adds the local variable names to changed_varnames.
-    all_localvar_assignments = func_red.findAll(
-        identifier="assignment",
-        target=lambda target: target.type != "atomtrailers")
-    for localvar_assignment in all_localvar_assignments:
-        localvarname = localvar_assignment.target.value
-        if localvarname == selfvarname:
-            raise Exception(f"Assigning values to the instance-bound local variable {selfvarname} is disallowed.")
-        if localvarname not in changed_varnames:
-            newvarname = f"{selfvarname}.{statevar_name}[\"{localvarname}\"]"
-            changed_varnames[localvarname] = newvarname
-
-    # enumerate all NameNode objects that reference one of the to-be-rewritten local variables, and add them to
-    # changed_varnames. we do this findAll on func_red[0].value because we don't want the NameNode objects in
-    # the arguments attribute of the DefNode.
-    all_localvar_references = func_red[0].value.findAll(
-        identifier="name",
-        value=lambda value: value in changed_varnames.keys())
-    for localvar_reference in all_localvar_references:
-        localvar_reference.value = changed_varnames[localvar_reference.value]
-
-    # this makes it so that the function adds all function arguments to the state variable dict before it does
-    # anything else. we do this last so that the reference updating doesn't update the references on the RHS of
-    # these assignments.
-    for varname in reversed(vars_declared_in_arguments):
-        newline_red = RedBaron(f"{changed_varnames[varname]} = {varname}")
-        func_red[0].value.insert(0, newline_red)
-
-    new_funcstr = func_red.dumps()
-    d = {}
-    exec(new_funcstr,d)
-    return d[func.__name__]
-
-
-class RegionTraversable(Traversable, ManagedParameterClass):
-    data = InstanceVariable(typing=[type(None), Node], validation_callback=lambda obj: not isinstance(obj, NodeWrapper))
-
 
 class Region(ManagedParameterClass, globaltype=True):
 
-    trav = RegionTraversable()
-    parent_node = InstanceVariable(None, typing=Types.get_global_type("Node"))
+    verbosity=3
+
+    trav = InstanceVariable(Traversable(), typing=Traversable)
     parse_mode = InstanceVariable(False, typing=bool)
     # flip_done = InstanceVariable(False, typing=bool)
-    # staging_mode = InstanceVariable(False, typing=bool)
+    staging_mode = InstanceVariable(False, typing=bool)
+
+    # This contains the Node object that contains this Region instance, if any. If this is None, we are the root
+    # Region object, and if this is not None, then we are a sub-region of a containing Region object.
+    parent_node = Parameter(None, typing=[type(None), Types.get_global_type("Node")])
+
+    # The full path to the parent_node, if any. If this is None, then we are the root Region object.
+    def _get_full_path(self):
+        if self.parent_node is None:
+            return None
+        return self.parent_node.parent_traversable.full_name()
+    full_path = CachedProperty(getter=_get_full_path, typing=[type(None), str])
+
+    # The relative path that, when provided to the parent region, will yield the Node that contains this Region
+    # object. For instance, if /a is a Region, and /a/b is a Region, then parent_relative_path will contain "b"
+    # for the /a/b Region, because self["/a"].data["b"] will give the Node containing the /a/b Region (where
+    # self["/a"] returns the Node containing the /a/b Region, and self["/a"].data is the Region object itself).
+    # If this is None, then we are the root Region object.
+    def _get_parent_relative_path(self):
+        if self.parent_node is None:
+            return None
+        parent_region = self.parent_node.parent_region
+        if parent_region.parent_node is None:
+            return self.full_path
+        ret = self.full_path
+        parent_full_path = parent_region.full_path
+        assert ret.startswith(parent_full_path)
+        return ret[len(parent_full_path):]
+    parent_relative_path = CachedProperty(getter=_get_parent_relative_path, typing=[type(None), str])
 
     @staticmethod
-    def __meta_new_callback__(mcs,name,bases,attrs,**kwargs):
-        attrs["parsing_flip"] = replace_all_local_variables_with_state_variables(attrs["flip"],"_statevardict")
+    def __mpc_meta_new_callback__(mcs,name,bases,attrs,**kwargs):
+        if name == "Region":
+            return
+        attrs["parsing_flip"] = flipside_instrument_function(attrs["flip"])
+
+    def give_root_region(self):
+        if self.parent_node is None:
+            return self
+        return self.parent_node.parent_region.give_root_region()
 
     def _get_travnode(self, identifier):
-        try:
-            travnode = self.trav.__getitem__(identifier, create_automatically=False)
 
-        # In this case, the identifier tried to traverse further up than our scope.
+        this_is_root_region = self.parent_node is None
+
+        try:
+            travnode = self.trav.__getitem__(identifier,
+                                             create_automatically=False,
+                                             allow_absolute_paths=this_is_root_region)
+
+        # In this case, we were not the root Region in the Region tree, and the identifier tried to use absolute
+        # indexing (e.g. self["/a/b"] as opposed to self["a/b"]) to reference a node.
+        except Exceptions.Traversable.DisallowedAbsoluteIndexingException as e:
+            # If this happens, we need to just look up the identifier using the root node and return the result.
+            return self.give_root_region()._get_travnode(identifier)
+
+        # In this case, the identifier tried to traverse further up than our scope, that is, tried to access a node
+        # that is a reference to a node that is not strictly contained by the base Traversable that contains
+        # this Region object in the Region tree, if any.
         except Exceptions.Traversable.NodeTraversalException as e:
-            failednode, failedpath = e.node, str(e.newtoken)
+            failednode, failedpath, failed_remaining_identifier = e.node, str(e.newtoken), e.remaining_identifier
+
             parent_node = self.parent_node
 
             # If there is no parent Region, then traversal up is impossible, so we raise the exception.
             if parent_node is None:
                 raise
 
-            return parent_node.parent_region[parent_node.full_name+"/"+failedpath]
+            # At this point, we know that we have attempted to traverse exactly one node depth up from this Region's
+            # node depth, and that we have a parent Region that contains us. Since we are contained within a parent
+            # Region, we know that the parent_relative_path has at least one entry (that is, the parent_relative_path
+            # is not "/"). So, we need to take out the last section of the parent_relative_path and prepend what
+            # remains to the failed_remaining_identifier field of the exception (which contains everything AFTER the
+            # section of the identifier that failed).
+            trimmed_parent_relative_path = "/".join(self.parent_relative_path.split("/")[:-1])
 
-        # In this case, the identifier tried to traverse further down than our scope.
+            # Just to make sure, we assert that the trimmed_parent_relative_path is not "".
+            assert trimmed_parent_relative_path
+
+            return parent_node.parent_region._get_travnode(f"{trimmed_parent_relative_path}/{failed_remaining_identifier}")
+
+        # In this case, the identifier tried to traverse further down than our scope, that is, tried to access a node
+        # that is a reference to a node that is strictly contained by and created by this Region object, but does not
+        # yet exist.
         except Exceptions.Node.NodeNotFoundException as e:
-            failednode, failedpath = e.node, str(e.newtoken)
+            failednode, failedpath, failed_remaining_identifier = e.node, str(e.newtoken), e.remaining_identifier
 
             # If the identifier was trying to traverse into a Region object's scope, then go ahead and recurse into
             # the Region object, and return the data that the contained Region object would return.
             potential_region = failednode.data
             if isinstance(potential_region, Region):
                 confirmed_region = potential_region
-                return confirmed_region[failednode.newtoken]
+                return confirmed_region._get_travnode(failed_remaining_identifier)
 
             # If the identifier was not trying to traverse into a Region object's scope, then we can just create the
-            # RegionTraversable node that the identifier was trying to access, even if the node will be empty.
+            # Traversable node that the identifier was trying to access, even if the node will be empty.
             travnode = self.trav.__getitem__(identifier, create_automatically=True)
 
-        # Ensure that travnode's .data contains a Node object.
-        if not isinstance(travnode.data, Node):
-            # If travnode.data does not already contains a Node, then we need to create a new Node.
-            travnode.data = Node(parent_traversable=travnode, parent_region=self) # .data is still None in this Node.
+        # At this point, either the referenced Traversable node already existed, or it was created just now.
+
+        # The travnode variable can either contain None, if the Traversable node was just created, or it can contain
+        # a Node object, if we found an existing Traversable node above.
+        if travnode.data is None:
+            # If this Traversable node was just created, then we need to create a new Node.
+            travnode.data = Node(parent_traversable=travnode) # .data is still None in this Node.
+            travnode.parent_region = self
 
         return travnode
 
@@ -152,22 +169,24 @@ class Region(ManagedParameterClass, globaltype=True):
             )
 
     def __getitem__(self, identifier):
-        if self.parse_mode:
+        if self.staging_mode:
+            raise NotImplementedError()
+        elif self.parse_mode:
             raise NotImplementedError()
         else:
-            self._generation_getitem(identifier)
+            return self._generation_getitem(identifier)
 
     def __setitem__(self, identifier, newvalue):
-        if self.parse_mode:
+        if self.staging_mode:
+            raise NotImplementedError()
+        elif self.parse_mode:
             raise NotImplementedError()
         else:
             self._generation_setitem(identifier, newvalue)
 
-    def __setattr__(self, key, value):
-        if key in self.varspec:
-            super().__setattr__(key, value)
-            return
-        self[key] = value
+    @property
+    def dataobj(self):
+        return
 
 
 

@@ -12,14 +12,13 @@ class TransparentObjectInterface(ManagedParameterClass, globaltype=True):
 
 
 class TransparencyConsumer(ManagedParameterClass, globaltype=True):
-    # If this is True, then when the user accesses a managed attribute, if the attribute contains a TransparentObject
-    # (in Flipside, this means either a DataClass or a NodePromise), the attribute lookup will return the
-    # dereferenced (transparently wrapped) value of the object instead of the object itself. For instance, given
-    # a NodePromise that is transparently wrapping a Node object, if the NodePromise is assigned to a managed
-    # attribute "var" on a TransparencyConsumer instance, and if transparently_dereference is set to True on
-    # the NodePromise and do_dereferencing is set to True on the transparency consumer, then accessing ".var" on
-    # the TransparencyConsumer instance will return the node contained by the NodePromise instead of the NodePromise
-    # itself.
+    # If this is True, then when the user accesses a managed attribute, if the attribute contains an implementer of the
+    # TransparentObjectInterface, the attribute lookup will return the dereferenced (transparently wrapped) value of
+    # the object instead of the object itself. For instance, given a NodePromise that is transparently wrapping a Node
+    # object, if the NodePromise is assigned to a managed attribute "var" on a TransparencyConsumer instance, and if
+    # transparently_dereference is set to True on the NodePromise and do_dereferencing is set to True on the
+    # transparency consumer, then accessing ".var" on the TransparencyConsumer instance will return the node contained
+    # by the NodePromise instead of the NodePromise itself.
     do_dereferencing = InstanceVariable(True,typing=[bool])
 
     @MPC_GetterCallback

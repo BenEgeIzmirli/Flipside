@@ -59,7 +59,7 @@ class TransparentLazyContainer(LazyContainer,
                                metaclass=TransparentLazyContainerMeta,
                                globaltype=True):
     @staticmethod
-    def __meta_new_callback__(mcs, name, bases, attrs, **kwargs):
+    def __mpc_meta_new_callback__(mcs, name, bases, attrs, **kwargs):
         for base in bases:
             if hasattr(base, "_magic_methods_to_not_override"):
                 attrs["_magic_methods_to_not_override"] = base._magic_methods_to_not_override.copy()

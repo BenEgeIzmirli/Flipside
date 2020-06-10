@@ -2,45 +2,111 @@ from Flipside.util.Types import *
 from Flipside.util.MagicMethods import OperationsNullDefinedObject
 import Flipside.util.Exceptions as Exceptions
 import Flipside.Config as Config
-from Flipside.Interfaces.Verbosity import VerbosityInterface
 import builtins
-from collections import MutableSequence, MutableSet, MutableMapping, OrderedDict, defaultdict, ChainMap
+from collections import MutableSequence, MutableSet, MutableMapping, OrderedDict, defaultdict, ChainMap, namedtuple
+import types
 import re
 import copy
 
 __all__ = [
     "InstanceVariable",
+    "ListInstanceVariable",
+    "DictInstanceVariable",
     "CachedProperty",
     "Parameter",
+    "ListParameter",
+    "DictParameter",
     "ConfigParameter",
     "StrictnessConfigParameter",
     "MangleControllerConfigParameter",
+
     "MPC_AdapterTo",
     "MPC_AdapterFrom",
+
     "MPC_GetterCallback",
     "MPC_SetterCallback",
     "MPC_DellerCallback",
+
     "MPC_NonInheriting_GetterCallback",
     "MPC_NonInheriting_SetterCallback",
     "MPC_NonInheriting_DellerCallback",
+
+    "MPC_MandatoryInheritance_GetterCallback",
+    "MPC_MandatoryInheritance_SetterCallback",
+    "MPC_MandatoryInheritance_DellerCallback",
+
     "ManagedParameterClass"
 ]
+
+# Hello, and welcome to the ManagedParameterClass source code! This file has a somewhat intimidating number of lines,
+# but a substantial number of them are comment lines, which I hope eases some of your worries... which I assume you
+# have, if you've found yourself reading through this file. If you're just here because you're curious, WORD.
+#
+# Let me help your foray into the mangled mess of my mind with a little overview:
+#    - All of the heavy lifting in MPC is done using metaclasses. Google has a lot of informative material on Python
+#        metaclasses; I would advise that you feel very comfortable with the concept of Python metaclasses before
+#        you explore the rest of this file. I personally spent a LOT of time in Jupyter Notebook and the PyCharm
+#        Python Console, exploring the details of how Python handles various obscure edge cases of class construction.
+#    - The core concept of MPC is that MPC hooks all accesses of class variables that are defined as VariableAttribute
+#        objects (for instance, InstanceVariable or Parameter objects). All VariableAttribute objects are enumerated
+#        in a Varspec object, which is an OrderedDict subclass with some additional functionality. Each
+#        VariableAttribute object has an optional "typing" and "not_typing" parameter, which is contained in a
+#        TypingDatabase object, which contains various sets of TypingAssertion objects.
+#    - MPCMeta also handles all functions decorated with the "MPC_" prefix (at least, those defined within this file).
+#        These fall into the the following categories:
+#           - Adapters: The MPC_AdapterTo and MPC_AdapterFrom decorators declare functions that convert the class
+#                in which they're defined to other MPC class types. For instance, a String MPC class might have an
+#                MPC_AdapterTo implementation of a function that allows it to be converted to a Bytes MPC class, or
+#                a Bytes MPC class might have an MPC_AdapterFrom implementation of a function that allows String
+#                objects to be converted to Bytes objects.
+#           - Callbacks: The power of MPC really comes into play if the implementer utilizes the callback functions.
+#                Normally, any callbacks (which are defined by specifying the MPC_[*]Callback decorator (where [*]
+#                is Getter, Setter, or Deller)) are inherited - those callbacks not only apply to every variable
+#                access (for accesses of the specified type, get/set/del) for every variable, but they will apply for
+#                every variable access (of the specified type) for every variable defined in every subclass. However,
+#                there are three special cases:
+#                    - If "inherit_callbacks=False" is specified as a non-True value to the class definition (as in
+#                         "class Test(ManagedParameterClass, inherit_callbacks=False):"), then most callbacks are not
+#                         inherited. However...
+#                    - The MPC_NonInheriting_[*]Callback decorators are never inherited regardless of whether or not
+#                         "inherit_callbacks" is set to a non-True value.
+#                    - The MPC_MandatoryInheritance_[*]Callback decorators are always inherited, regardless of whether
+#                         "inherit_callbacks" is set to a non-True value.
+#    - Basically, if you have no idea what you're getting into here (which I can definitely empathize with), just start
+#        with the __new__ function in ManagedParameterClassMeta and work outwards from there. And email me if you have
+#        any trouble or confusion! benegeizmirli at the gmail domain
+
 
 # todo: add type assertions for functions, both input parameters and return values
 
 # todo: add a flag to optionally optimize with functools? look into the documentation of that...
 
+# todo: add class-based indexing of error messages, e.g. myMPC_instance.MPCParentClass.parent_func("whatever") instead
+#       of myMPC_instance.parent_func("whatever")
 
+
+# ManagedParameterClass objects use this custom _None object to represent the lack of a value in managed instance
+# variables, because the instance variables must be able to contain actual None objects without ambiguity.
 class _NoneType(FlipsideType, globaltype=True):
     def __repr__(self):
         return "_None"
-
-
 class _None(FlipsideObject, metaclass=_NoneType, globaltype=True):
     def __repr__(self):
         return "_None"
 
+# These are some things that are defined globally to optimize the _initfunc.
+BUILTINS_DIR = set(dir(builtins))
 
+MUTABLE_BUILTINS = set()
+for typname in BUILTINS_DIR:
+    typ = getattr(builtins, typname)
+    if isinstance(typ, type):
+        if issubclass(typ, (MutableSequence, MutableSet, MutableMapping)):
+            MUTABLE_BUILTINS.add(typ)
+
+
+# This class holds a mapping of managed instance variable objects, with the attribute name as the key, and the
+# InstanceVariable object as the value.
 class Varspec(OrderedDict):
 
     @property
@@ -60,11 +126,21 @@ class Varspec(OrderedDict):
         return ret
 
     def add_variable(self, name, paramobj, allow_overrides=True):
+        # If the managed instance variable we are trying to add is already in this varspec, we have some special
+        # cases to consider.
         if name in self:
+            # If the existing InstanceVariable object is marked as static...
             if self[name].static:
-                raise Exceptions.ManagedParameterClass.InstanceVariable.StaticVariableOverrideException(
-                    f"The variable {name} cannot be overridden because it is static."
-                )
+                # And if this InstanceVariable is not the same object reference as the existing InstanceVariable object...
+                if self[name] is not paramobj:
+                    raise Exceptions.ManagedParameterClass.InstanceVariable.StaticVariableOverrideException(
+                        f"The variable {name} cannot be overridden because it is static."
+                    )
+                # Otherwise, we don't need to do anything, because multiple inheritance is allowed to inherit multiple
+                # copies of the same InstanceVariable object - for instance, if a variable is defined in class A,
+                # and that class is subclassed by class B(A) and class C(A), the user should be able to define a new
+                # class that inherits from both e.g. class D(B,C).
+                return
             if not allow_overrides:
                 # if the existing paramobj and the new paramobj were both defined in the same class,
                 # this is not an override, but just a re-inheritance of the same original InstanceVariable.
@@ -82,22 +158,219 @@ class Varspec(OrderedDict):
 
         super().__setitem__(attribute_name, paramobj)
 
-# todo: introduce a new InstanceVariable type that handles typechecking of lists
-
-class _NonDeepcopyingList(list):
     def __deepcopy__(self, memodict):
-        return _NonDeepcopyingList([e for e in self])
+        return Varspec({k:v for k,v in self.items()})
+
+class TypingAssertion(FlipsideObject):
+    # def __init__(self, typ, is_inverse_assertion):
+    def __init__(self, typ):
+        self._typ = None
+        self.typ = typ
+        super().__init__()
+
+    def _get_typ(self):
+        ret_typ = self._typ
+        if ret_typ is None:
+            return None
+        if isinstance(ret_typ, TypePromise):
+            ret_typ = ret_typ.resolve()
+            if isinstance(ret_typ, TypePromise):
+                return None
+            self._typ = ret_typ
+        if not isinstance(ret_typ, type):
+            raise Exceptions.ManagedParameterClass.InstanceVariable.InvalidTypingSpecification(
+                f"{ret_typ} is an invalid typing constraint - typing constraints passed to InstanceVariable objects " +
+                f"through the \"typing\" or \"not_typing\" parameters must be type objects or TypePromise objects " +
+                f"as given by Flipside.util.Types.get_global_type()."
+            )
+        return ret_typ
+    def _set_typ(self, new_typ):
+        self._typ = new_typ
+    def _del_typ(self):
+        self._typ = None
+    typ = property(_get_typ, _set_typ, _del_typ)
+
+    def __hash__(self):
+        typ = self._typ
+        if isinstance(typ, TypePromise):
+            return hash(typ.typename)
+        return id(typ)
+
+    def __eq__(self, other):
+        typ = self._typ
+        othertyp = other._typ
+        if isinstance(typ, TypePromise):
+            return isinstance(othertyp, TypePromise) and typ.typename == othertyp.typename
+        return typ is othertyp
+
+
+class TypingDatabase(FlipsideObject):
+    __slots__ = [
+        "is_inverse_assertion",
+        "typing_assertions",
+        "unresolved_typing_assertions",
+        "resolved_typing_set"
+    ]
+    def __init__(self, raw_typespec, is_inverse_assertion):
+        self.is_inverse_assertion = is_inverse_assertion
+        self.consume_typespec(raw_typespec)
+        super().__init__()
+
+    def consume_typespec(self, raw_typespec):
+        if raw_typespec is None:
+            self.typing_assertions = frozenset()
+            self.unresolved_typing_assertions = set()
+            self.resolved_typing_set = set()
+            return
+
+        if isinstance(raw_typespec, tuple):
+            raw_typespec = list(raw_typespec)
+        elif not isinstance(raw_typespec, list):
+            raw_typespec = [raw_typespec]
+
+        typing_assertions = frozenset(TypingAssertion(typ) for typ in raw_typespec)
+        unresolved_typing_assertions = set()
+        resolved_typing_set = set()
+
+        for ta in typing_assertions:
+            typing = ta.typ
+            if typing is None:
+                unresolved_typing_assertions.add(ta)
+            else:
+                resolved_typing_set.add(typing)
+
+        self.typing_assertions = typing_assertions
+        self.unresolved_typing_assertions = unresolved_typing_assertions
+        self.resolved_typing_set = resolved_typing_set
+
+    @staticmethod
+    def _mpc_instancecheck(obj, typetuple):
+        if hasattr(obj, "__mpc_isinstance__"):
+            return obj.__mpc_isinstance__(typetuple)
+        return isinstance(obj, typetuple)
+
+    def typecheck(self, obj):
+        _mpc_instancecheck = self._mpc_instancecheck
+
+        resolved_typing_set = self.resolved_typing_set
+        unresolved_typing_assertions = self.unresolved_typing_assertions
+
+    #     if hasattr(obj, "__mpc_isinstance__"):
+    #         if obj.__mpc_isinstance__(typ):
+    #             return True
+
+        # Cover the most common case first thing, for efficiency
+        if len(resolved_typing_set):
+            if _mpc_instancecheck(obj, tuple(resolved_typing_set)):
+                # If we're a direct typing assertion, then passing this instance check is a good thing, so we return
+                # True. If we're an inverse typing assertion, passing this instance check means we fail the typecheck.
+                return not self.is_inverse_assertion
+        elif not len(unresolved_typing_assertions):
+            # We have neither resolved nor unresolved typing assertions - the user has placed no constraints on the
+            # typing of this InstanceVariable. Succeed by default.
+            return True
+
+        # If we haven't found a typing match in any of the already-resolved typings, then try to find a match in
+        # the yet-unresolved typings, moving them over to the resolved_typing_set if they resolve successfully.
+        newly_resolved_typings = set()
+        for ta in unresolved_typing_assertions.copy():
+            ta_typ = ta.typ
+            # If the TypingAssertion failed to resolve its type and so still contains a TypePromise, then since we
+            # know that the target of the TypePromise must be a globaltype (since TypePromise objects are only
+            # returned by Types.get_global_type), there is no way that obj can be an instance of the target of this
+            # TypePromise. So, we can just continue trying to resolve the rest of the unresolved_typing_assertions.
+            if ta_typ is None:
+                continue
+            # Naturally, the set operations below modify the set() instances bound to this TypingDatabase.
+            unresolved_typing_assertions.remove(ta)
+            resolved_typing_set.add(ta_typ)
+            newly_resolved_typings.add(ta_typ)
+
+        # Check if the provided object is an instance of any of the newly resolved types.
+        if len(newly_resolved_typings) and _mpc_instancecheck(obj, tuple(newly_resolved_typings)):
+            # If we're a direct typing assertion, then passing this instance check is a good thing, so we return
+            # True. If we're an inverse typing assertion, passing this instance check means we fail the typecheck.
+            return not self.is_inverse_assertion
+
+        # Finally, since none of the provided typings have matched, we want to return False if we are a direct
+        # typing assertion (the provided object does not match the typing schema), and True if we are an inverse
+        # typing assertion (the provided object is not one of the not_types specified in the typing schema).
+        return self.is_inverse_assertion
+
+    def __contains__(self, typ):
+        return typ in self.resolved_typing_set
+
+    def __repr__(self):
+        typenames = ", ".join([repr(typ) if isinstance(typ, TypePromise) else typ.typ.__name__
+                               for typ in self.typing_assertions])
+        return f"{'Not' if self.is_inverse_assertion else ''}Typing[{typenames}]"
+
+
+# This is a list subclass that will not recurse copy.deepcopy calls to its contained elements. That is, it returns
+# a shallow copy of its contents when a copy.deepcopy call is called on it. This is needed so we don't unnecessarily
+# duplicate certain functions contained in InstanceVariable objects.
+class NonDeepcopyingList(list):
+    def __deepcopy__(self, memodict):
+        return NonDeepcopyingList([e for e in self])
 
 # todo: refactor "if not hasattr(...):" type snippets to utilize the third argument of getattr()!
 
+# todo: implement MPCList and MPCDict classes that hook modification functions so they go through validation
+
+# class MPCList(list):
+#     def __init__(self, containing_variableattribute, verbosity):
+#         self.cva = containing_variableattribute
+#         self.verbosity = verbosity
+#         super().__init__()
+#
+#     def append(self, newval):
+#         self.cva.validate([newval], self.verbosity)
+#         super().append(newval)
+#
+#     def extend(self, newval):
+#         self.cva.validate(newval, self.verbosity)
+#         super().extend(newval)
+#
+#     def insert(self, index, newval):
+#         self.cva.validate([newval], self.verbosity)
+#         super().insert(index, newval)
+#
+#     def __setitem__(self, key, newval):
+#         self.cva.validate([newval], self.verbosity)
+#         super().__setitem__(key, newval)
+#
+#
+# class MPCDict(dict):
+#     def __init__(self, containing_variableattribute, verbosity):
+#         self.cva = containing_variableattribute
+#         self.verbosity = verbosity
+#         super().__init__()
+#
+#     def __setitem__(self, key, newval):
+#         self.cva.validate([newval], self.verbosity)
+#         super().__setitem__(key, newval)
+
 
 class VariableAttribute(OperationsNullDefinedObject, FlipsideObject, globaltype=True):
+
+    # If this is None, then the contained data (as checked by the typing and validation_callback arguments etc) is
+    # just validated directly - that is, the variable is considered to contain a single element. If data_container
+    # is specified as list, then it is expected that the contained data is a list object, and typing/validation_callback
+    # will check each element of the contained list instead of just the raw datatype. If data_container is specified
+    # as dict, then it will behave similarly, except that it will expect typing to be an iterable containing a number
+    # of length-2 tuples - each of these tuples represents the typing for a key-value pair of the dict, and each
+    # element in the tuple must be either a discrete type (such as str or int), or a tuple of accepted discrete types.
+    # For instance, typing=[(str,int)] , typing=[(str,(str,int))] , typing=[((str,int),(str,int))] , and
+    # typing=[(str,int),(int,str)] will all be ok. [NOTE: the list and dict data_container types are currently
+    # unimplemented...[
+    data_container = None
 
     _accepted_kwargs = {
         "immutable" : False,
         "static" : False,
         "print_accesses" : False,
-        "cached_verbosity" : None
+        "cached_verbosity" : None,
+        "resolved" : False
     }
     __slots__ = [
         "default",
@@ -107,7 +380,7 @@ class VariableAttribute(OperationsNullDefinedObject, FlipsideObject, globaltype=
         "callbacks",
         "_promises_resolved",
         "__mpc_block_print_access_recursion__",
-        "_verbosity"
+        "defined_in_class"
     ] + list(_accepted_kwargs.keys())
 
     def __init__(self,
@@ -116,26 +389,30 @@ class VariableAttribute(OperationsNullDefinedObject, FlipsideObject, globaltype=
                  not_typing=None,
                  validation_callback=None,
                  **kwargs):
-        self.default = default
-        if not typing is None and not isinstance(typing, list):
-            if isinstance(typing, tuple):
-                typing = list(typing)
-            else:
-                typing = [typing]
-        if not not_typing is None and not isinstance(not_typing, list):
-            if isinstance(not_typing, tuple):
-                not_typing = list(not_typing)
-            else:
-                not_typing = [not_typing]
-        self.typing = typing if typing is not None else []
-        self.not_typing = not_typing if not_typing is not None else []
+
+        FlipsideObject.__init__(self)
+
+        if self.data_container not in [None, list, dict]:
+            raise Exceptions.ManagedParameterClass.InstanceVariable.InvalidDataContainerSpecification(
+                f"The specified data container type {self.data_container} is invalid. InstanceVariable subclasses " +
+                f"must specify the data_container class attribute as one of [None, list, dict]."
+            )
+
+        if self.data_container is None:
+            self.typing = TypingDatabase(typing, is_inverse_assertion=False)
+            self.not_typing = TypingDatabase(not_typing, is_inverse_assertion=True)
+        else:
+            # todo: In the future, this framework should support specifying list- or dict-typed VariableAttribute objects
+            #       that typecheck with insight into the structure of the contained list or dict object.
+            raise NotImplementedError()
+
         self.validation_callback = validation_callback
+
         self.callbacks = {
-            "getter" : _NonDeepcopyingList(),
-            "setter" : _NonDeepcopyingList(),
-            "deller" : _NonDeepcopyingList()
+            "getter" : NonDeepcopyingList(),
+            "setter" : NonDeepcopyingList(),
+            "deller" : NonDeepcopyingList()
         }
-        self._promises_resolved = False
         self._defined_in_class = None
         self.attribute_name = None
 
@@ -157,73 +434,102 @@ class VariableAttribute(OperationsNullDefinedObject, FlipsideObject, globaltype=
                 continue
             setattr(self, kwargname, kwargdefaultval)
 
-    def declare_verbosity_object(self, verbosity_object):
-        self._verbosity = verbosity_object
-        if self.print_accesses:
-            self._verbosity.declare_class_definition_declared_custom_verbosity(
-                Config.ManagedParameterClass.InstanceVariables.PRINT_ACCESSES_VERBOSITY
-            )
+        self.validate(default)
+        self.default = self.convert_if_necessary(default)
+        self.defined_in_class = None
 
-    def _get_verbosity(self):
-        if self.print_accesses:
-            return self.PRINT_ACCESS_VERBOSITY
+    # def _convert_raw_typing_to_dict_typing_structure(self, typing, is_inverse_assertion):
+    #     err = Exceptions.ManagedParameterClass.InstanceVariable.InvalidTypingSpecification(
+    #         f"In dict-based InstanceVariable objects, the typing and not_typing specifications must be " +
+    #         f"of the form Iterable[Iterable[(type or Iterable[type, ...]),(type or Iterable[type, ...])], ...]. " +
+    #         f"Each inner Iterable (e.g. a list or a tuple) must have length 2, and represents the typing " +
+    #         f"specifications applied to the key and to the value, respectively, given an item assignment operation " +
+    #         f"performed on the dict-based InstanceVariable."
+    #     )
+    #     dict_typing = []
+    #     if typing is not None:
+    #         if not hasattr(typing, "__iter__"):
+    #             raise err
+    #         for kv_typing_iterable in typing:
+    #             if not hasattr(kv_typing_iterable, "__iter__"):
+    #                 raise err
+    #
+    #     self.typing = tuple(dict_typing)
 
-
-
-    def _get_defined_in_class(self):
-        return self._defined_in_class
-    def _set_defined_in_class(self, defined_in_class):
-        self.verbosity = defined_in_class.verbosity
-        self._defined_in_class = defined_in_class
-    def _del_defined_in_class(self):
-        del self._defined_in_class
-    defined_in_class = property(_get_defined_in_class,_set_defined_in_class,_del_defined_in_class)
+    def convert_if_necessary(self, newval, verbosity=Config.DEFAULT_VERBOSITY):
+        # if newval is not _None:
+        #     if self.data_container is list and isinstance(newval, list):
+        #         mpclist = MPCList(self, verbosity=verbosity)
+        #         mpclist.extend(newval)
+        #         newval = mpclist
+            # elif self.data_container is dict:
+            #     assert isinstance(newval, dict)
+            #     mpcdict = MPCDict(self, verbosity=verbosity)
+            #     for k,v in newval.items():
+            #         mpcdict[k] = v
+            #     newval = mpcdict
+        return newval
 
     def has_default_value(self):
         return self.default is not _None
 
-    def validate(self, obj):
+    def _raise_typecheck_error(self, obj, verbosity, fatal=False):
+        verbosity = 999
+        if verbosity < 0:
+            raise Exceptions.ManagedParameterClass.InstanceVariable.ValidationFailure.TypingConflictException()
+
+        if verbosity > 0:
+            typenames_str = repr(self.typing)
+            typenames_str = "" if typenames_str == "Typing()" else typenames_str
+            nottypenames_str = repr(self.not_typing)
+            nottypenames_str = "" if nottypenames_str == "NotTyping()" else nottypenames_str
+
+            typingstr = ",".join(list(filter(None,[typenames_str,nottypenames_str])))
+
+            typepromise_str = ""
+            if verbosity > 1:
+                has_typepromises = "TypePromise" in typenames_str+nottypenames_str
+                if has_typepromises:
+                    typepromise_str = "Some of the types in the typing schema were TypePromises which were " + \
+                                      "unable to be resolved at the time of this exception. If you are " + \
+                                      "certain that the failing object is one of these types, please ensure " + \
+                                      "that the classes referenced by the relevant TypePromise objects were " + \
+                                      "registered as global types by passing the globaltype=True keyword " + \
+                                      "argument to their class constructors."
+
+            defined_in_class_str = ""
+            if verbosity > 1:
+                if self.defined_in_class is not None:
+                    defined_in_class_str = f"This parameter was defined in the class " + \
+                                           f"{self.defined_in_class.__name__}."
+
+            verbose_errstr = f"{typingstr}. {defined_in_class_str} {typepromise_str}"
+        else:
+            verbose_errstr = f". Please increase the verbosity for more details."
+
+        if self.attribute_name is not None:
+            prologue = f"The value provided for the \"{self.attribute_name}\" parameter"
+        else:
+            prologue = f"The value"
+
+        if fatal:
+            exc = Exceptions.ManagedParameterClass.InstanceVariable.ValidationFailure.InitializationTypingConflictException
+        else:
+            exc = Exceptions.ManagedParameterClass.InstanceVariable.ValidationFailure.TypingConflictException
+
+        raise exc(
+            f"{prologue} had type {obj.__class__.__name__}, which conflicts with the variable's typing schema" +
+            f"{verbose_errstr}"
+        )
+
+    def validate(self, obj, verbosity=Config.DEFAULT_VERBOSITY):
+        # If the new value of the object is _None, we don't need to validate it.
+        if obj is _None:
+            return True
+
         if self.typing or self.not_typing:
-            if not self.typecheck(obj):
-                if self.verbosity < 0:
-                    raise Exceptions.ManagedParameterClass.InstanceVariable.ValidationFailure.TypingConflictException()
-
-                if self.verbosity > 0:
-                    typenames = [typ.__name__ if not isinstance(typ, TypePromise) else repr(typ)
-                                 for typ in self.typing]
-                    typenames_str = f" typing=[{', '.join(typenames)}]" if typenames else ""
-
-                    nottypenames = [typ.__name__ if not isinstance(typ, TypePromise) else repr(typ)
-                                    for typ in self.not_typing]
-                    nottypenames_str = f" not_typing=[{', '.join(nottypenames)}]" if nottypenames else ""
-
-                    typingstr = ",".join(list(filter(None,[typenames_str,nottypenames_str])))
-
-                    typepromise_str = ""
-                    if self.verbosity > 1:
-                        if TypePromise in [type(typ) for typ in self.typing+self.not_typing]:
-                            typepromise_str = "Some of the types in the typing schema were TypePromises which were " + \
-                                              "unable to be resolved at the time of this exception. If you are " + \
-                                              "certain that the failing object is one of these types, please ensure " + \
-                                              "that the classes referenced by the relevant TypePromise objects were " + \
-                                              "registered as global types by passing the globaltype=True keyword " + \
-                                              "argument to their class constructors."
-
-                    defined_in_class_str = ""
-                    if self.verbosity > 1:
-                        if self.defined_in_class is not None:
-                            defined_in_class_str = f"This parameter was defined in the class " + \
-                                                   f"{self.defined_in_class.__name__}."
-
-                    verbose_errstr = f"{typingstr}. {defined_in_class_str} {typepromise_str}"
-                else:
-                    verbose_errstr = f". Please increase the verbosity for more details."
-
-                raise Exceptions.ManagedParameterClass.InstanceVariable.ValidationFailure.TypingConflictException(
-                    f"The value provided for the \"{self.attribute_name}\" parameter had type " +
-                    f"{obj.__class__.__name__}, which conflicts with the variable's typing schema" +
-                    f"{verbose_errstr}"
-                )
+            if not self.typecheck(obj, verbosity):
+                self._raise_typecheck_error(obj, verbosity)
         if self.validation_callback:
             if hasattr(self.validation_callback, "__self__"): # if it has this, it is a bound method.
                 validation_result = self.validation_callback(self, obj)
@@ -236,63 +542,188 @@ class VariableAttribute(OperationsNullDefinedObject, FlipsideObject, globaltype=
 
         return True
 
-    # todo: look into replacing this with the typing library for efficiency
-    def typecheck(self, obj):
-        # User has given no constraints on the typing of this object
-        if not self.typing and not self.not_typing:
-            return True
+    # def _try_resolve_promises(self, typing_obj):
+    #     promises_resolved = True
+    #
+    #     if self.data_container is dict:
+    #         for i in range(len(typing_obj)):
+    #             keyvalue_typing_pair = typing_obj[i]
+    #             # Iterate through the key typing and the value typing
+    #             for j in range(len(keyvalue_typing_pair)):
+    #                 key_or_value_typing = keyvalue_typing_pair[j]
+    #                 if type(key_or_value_typing) in [list, tuple]:
+    #                     for k in range(len(key_or_value_typing)):
+    #                         single_type = key_or_value_typing[k]
+    #                         if isinstance(single_type, TypePromise):
+    #                             key_or_value_typing[k] = single_type.resolve()
+    #                         if isinstance(key_or_value_typing[k], TypePromise):
+    #                             promises_resolved = False
+    #                 else:
+    #                     if isinstance(key_or_value_typing, TypePromise):
+    #                         keyvalue_typing_pair[j] = key_or_value_typing.resolve()
+    #                     if isinstance(keyvalue_typing_pair[j], TypePromise):
+    #                         promises_resolved = False
+    #     else:
+    #         for i in range(len(typing_obj)):
+    #             single_type = typing_obj[i]
+    #             if isinstance(single_type, TypePromise):
+    #                 typing_obj[i] = single_type.resolve()
+    #             if isinstance(typing_obj[i], TypePromise):
+    #                 promises_resolved = False
+    #
+    #     return promises_resolved
 
-        # Resolve type promises, e.g. Types.get_global_type("MyWhateverType")
-        if not self._promises_resolved:
-            failed_resolve = False
-            for i in range(len(self.typing)):
-                typ = self.typing[i]
-                if isinstance(typ, TypePromise):
-                    self.typing[i] = typ.resolve()
-                    if isinstance(self.typing[i], TypePromise):
-                        failed_resolve = True
-            for i in range(len(self.not_typing)):
-                typ = self.not_typing[i]
-                if isinstance(typ, TypePromise):
-                    self.not_typing[i] = typ.resolve()
-                    if isinstance(self.not_typing[i], TypePromise):
-                        failed_resolve = True
-            self._promises_resolved = not failed_resolve
+    # def _obj_isinstance_of_type(self, obj, typ):
+    #     if isinstance(typ, TypePromise):
+    #         # pass the type check if the type is not yet resolved
+    #         return None
+    #     if hasattr(obj, "__mpc_isinstance__"):
+    #         if obj.__mpc_isinstance__(typ):
+    #             return True
+    #     else:
+    #         if isinstance(obj, typ):
+    #             return True
+    #     return False
 
-        # Check that the provided value is a subclass of at least one of the specified types, if any
-        if self.typing:
-            for typ in self.typing:
-                if isinstance(typ, TypePromise):
-                    # pass the type check if the type is not yet resolved
-                    continue
-                if hasattr(obj, "__mpc_isinstance__"):
-                    if obj.__mpc_isinstance__(typ):
-                        return True
-                else:
-                    if isinstance(obj, typ):
-                        return True
+    # def _check_obj_against_typing(self, obj, typing, this_is_a_not_typing_check, verbosity):
+    #     if self.data_container in [None, list]:
+    #         if self.data_container is list and not isinstance(obj, list):
+    #             self._raise_typecheck_error(obj, verbosity)
+    #         obj = [obj] if self.data_container is None and not isinstance(obj,list) else obj
+    #         for o in obj:
+    #             for typ in typing:
+    #                 obj_isinstance_of_typ = self._obj_isinstance_of_type(o, typ)
+    #                 # if _obj_isinstance_of_type returned None, that means that typ is an unresolved TypePromise object.
+    #                 if obj_isinstance_of_typ is None:
+    #                     # If this is a not-typing check, then we give the end user the benefit of the doubt, and just
+    #                     # continue to check whether any of the further not-typing specifications will invalidate this
+    #                     # object's typecheck.
+    #                     if this_is_a_not_typing_check:
+    #                         continue
+    #                     # If this is a regular typing check, then we again give the end user the benefit of the doubt -
+    #                     # if there is an unresolved TypePromise in the typing specification, then even if none of the
+    #                     # other specified typings match the provided object, since the object could potentially be of
+    #                     # the type referenced by the TypePromise, we return True by default.
+    #                     else:
+    #                         return True
+    #                 # If the object was an instance of typ, then if we are doing a not-typing check, we want to return
+    #                 # False; otherwise, we want to return True.
+    #                 if obj_isinstance_of_typ:
+    #                     if this_is_a_not_typing_check:
+    #                         self._raise_typecheck_error(obj, verbosity)
+    #                     else:
+    #                         return True
+    #                     # return False if this_is_a_not_typing_check else True
+    #     elif self.data_container is dict:
+    #         if not isinstance(obj, dict):
+    #             self._raise_typecheck_error(obj, verbosity)
+    #         for k,v in obj.items():
+    #             for ktyping, vtyping in typing:
+    #                 if type(ktyping) not in [list, tuple]:
+    #                     ktyping = [ktyping]
+    #                 for typ in ktyping:
+    #                     obj_isinstance_of_typ = self._obj_isinstance_of_type(k, typ)
+    #                     # if _obj_isinstance_of_type returned None, that means that typ is an unresolved TypePromise object.
+    #                     if obj_isinstance_of_typ is None:
+    #                         # If this is a not-typing check, then we give the end user the benefit of the doubt, and just
+    #                         # continue to check whether any of the further not-typing specifications will invalidate this
+    #                         # object's typecheck.
+    #                         if this_is_a_not_typing_check:
+    #                             continue
+    #                         # If this is a regular typing check, then we again give the end user the benefit of the doubt -
+    #                         # if there is an unresolved TypePromise in the typing specification, then even if none of the
+    #                         # other specified typings match the provided object, since the object could potentially be of
+    #                         # the type referenced by the TypePromise, we return True by default.
+    #                         else:
+    #                             return True
+    #                     # If the object was an instance of typ, then if we are doing a not-typing check, we want to return
+    #                     # False; otherwise, we want to return True.
+    #                     if obj_isinstance_of_typ:
+    #                         if this_is_a_not_typing_check:
+    #                             self._raise_typecheck_error(obj, verbosity)
+    #                         else:
+    #                             return True
+    #                         # return False if this_is_a_not_typing_check else True
+    #                 if type(vtyping) not in [list, tuple]:
+    #                     vtyping = [vtyping]
+    #                 for typ in vtyping:
+    #                     obj_isinstance_of_typ = self._obj_isinstance_of_type(v, typ)
+    #                     # if _obj_isinstance_of_type returned None, that means that typ is an unresolved TypePromise object.
+    #                     if obj_isinstance_of_typ is None:
+    #                         # If this is a not-typing check, then we give the end user the benefit of the doubt, and just
+    #                         # continue to check whether any of the further not-typing specifications will invalidate this
+    #                         # object's typecheck.
+    #                         if this_is_a_not_typing_check:
+    #                             continue
+    #                         # If this is a regular typing check, then we again give the end user the benefit of the doubt -
+    #                         # if there is an unresolved TypePromise in the typing specification, then even if none of the
+    #                         # other specified typings match the provided object, since the object could potentially be of
+    #                         # the type referenced by the TypePromise, we return True by default.
+    #                         else:
+    #                             return True
+    #                     # If the object was an instance of typ, then if we are doing a not-typing check, we want to return
+    #                     # False; otherwise, we want to return True.
+    #                     if obj_isinstance_of_typ:
+    #                         if this_is_a_not_typing_check:
+    #                             self._raise_typecheck_error(obj, verbosity)
+    #                         else:
+    #                             return True
+    #                         # return False if this_is_a_not_typing_check else True
+    #
+    #     # If this is a not-typing check, then if none of the not-typings matched the provided object's type, then
+    #     # we want to return True by default. If this is a typing check, then if none of the typings matched the
+    #     # provided object's type, then we want to return False by default.
+    #     if not this_is_a_not_typing_check:
+    #         self._raise_typecheck_error(obj, verbosity)
+    #     else:
+    #         return True
+    #     # return this_is_a_not_typing_check
 
-        # Check that the provided value is not a subclass of any of the specified not-types, if any
-        if self.not_typing:
-            for typ in self.not_typing:
-                if isinstance(typ, TypePromise):
-                    # pass the not-type check if the type is not yet resolved
-                    continue
-                if hasattr(obj, "__mpc_isinstance__"):
-                    if obj.__mpc_isinstance__(typ):
-                        return False
-                else:
-                    if isinstance(obj, typ):
-                        return False
 
-        # If the TypePromise is unresolved, then there is no chance that the object is of the type represented by
-        # the TypePromise, unless the referenced type is not registered as a globaltype.
+    # # todo: look into replacing this with the typing library for efficiency
+    # def typecheck(self, obj, verbosity=Config.DEFAULT_VERBOSITY):
+    #     # User has given no constraints on the typing of this object
+    #     if not self.typing and not self.not_typing:
+    #         return True
+    #
+    #     # Resolve type promises, e.g. typing=Types.get_global_type("MyWhateverType")
+    #     if not self._promises_resolved:
+    #         self._promises_resolved = self._try_resolve_promises(self.typing) and self._try_resolve_promises(self.not_typing)
+    #
+    #     ret = self._check_obj_against_typing(obj, self.typing, False, verbosity=verbosity)
+    #
+    #     ret = ret and self._check_obj_against_typing(obj, self.not_typing, True, verbosity=verbosity)
+    #
+    #     return ret
 
-        return False
 
-    # this function is just defined to fix those damn static analysis highlights.
+    def typecheck(self, obj, verbosity=Config.DEFAULT_VERBOSITY):
+        typing_obj = self.typing
+        not_typing_obj = self.not_typing
+
+        typing_check = True
+        not_typing_check = True
+        if not typing_obj:
+            pass
+        else:
+            typing_check = True if typing_obj is None else typing_obj.typecheck(obj)
+            if verbosity >= 2:
+                print(f"typing check for {obj} evaluated to {typing_check}. I am {self} and typing was {typing_obj}")
+        if not typing_obj:
+            pass
+        else:
+            not_typing_check = True if not_typing_obj is None else not_typing_obj.typecheck(obj)
+            if verbosity >= 2:
+                print(f"not_typing check for {obj} evaluated to {not_typing_check}. I am {self} and not_typing was {not_typing_obj}")
+        return typing_check and not_typing_check
+
+    # this function is just defined to fix those damn static analysis highlights. It's removed right below, for
+    # optimization purposes.
     def __getattribute__(self, key):
         return object.__getattribute__(self, key)
+
+
+del VariableAttribute.__getattribute__
 
 
 # todo: get this class working!
@@ -307,6 +738,14 @@ class PrivateClassVariable(VariableAttribute, globaltype=True):
 # todo: a fun challenge would be to implement a protected attribute. Maybe using something like a CSRF token?
 class InstanceVariable(VariableAttribute, globaltype=True):
     pass
+
+
+class ListInstanceVariable(InstanceVariable, globaltype=True):
+    data_container = list
+
+
+class DictInstanceVariable(InstanceVariable, globaltype=True):
+    data_container = dict
 
 
 class CachedProperty(InstanceVariable, globaltype=True):
@@ -331,19 +770,30 @@ class Parameter(InstanceVariable, globaltype=True):
     def __init__(self,
                  default=_None,
                  typing=None,
+                 not_typing=None,
                  validation_callback=None,
                  **kwargs):
-        super().__init__(default, typing, validation_callback, **kwargs)
+        super().__init__(default=default, typing=typing, not_typing=not_typing,
+                         validation_callback=validation_callback, **kwargs)
         self.is_kwarg = self.has_default_value()
+
+
+class ListParameter(Parameter, globaltype=True):
+    data_container = list
+
+
+class DictParameter(Parameter, globaltype=True):
+    data_container = dict
 
 
 class ConfigParameter(Parameter, globaltype=True):
     # we require a default value for all ConfigParameters, so that every DataClass
     # object works out-of-the-box by just specifying the desired value, and also
     # so that all ConfigParameters are kwargs instead of regular args.
-    def __init__(self, default, typing=None, validation_callback=None, **kwargs):
+    def __init__(self, default, typing=None, not_typing=None, validation_callback=None, **kwargs):
         self.is_kwarg = True
-        super().__init__(default, typing, validation_callback, **kwargs)
+        super().__init__(default=default, typing=typing, not_typing=not_typing,
+                         validation_callback=validation_callback, **kwargs)
 
 
 class StrictnessConfigParameter(ConfigParameter, globaltype=True):
@@ -395,47 +845,88 @@ class Adapter(FlipsideObject):
             return None
         return self._targetclass
 
-def MPC_AdapterTo(target):
+
+MPC_decorator_defaults = {
+    "__mpc_callback__" : False,
+    "__mpc_callback_name__" : None,
+
+    "__mpc_adapter__" : False,
+    "__mpc_adapter_name__" : None,
+
+    "__mpc_inheritable__" : False,
+    "__mpc_mandatory_inheritance__" : False
+}
+
+def MPC_NoArgs_SpecialFunctionDecorator(func, set_attrs=None):
+    # First, ensure that we weren't called with unexpected arguments.
+    if not callable(func):
+        raise Exceptions.ManagedParameterClass.InvalidDecoratorUseException("This decorator takes no arguments.")
+
+    # Then, if special arguments were specified, then override the default attribute values with the new values.
+    func_attrs = MPC_decorator_defaults if set_attrs is None else {**MPC_decorator_defaults, **set_attrs}
+
+    # Set all the MPC attributes on the function object, and return it.
+    for attrname, attrvalue in func_attrs.items():
+        setattr(func, attrname, attrvalue)
+    return func
+
+# # This has no use now, but may be useful in the future.
+# def MPC_WithArgs_SpecialFunctionDecorator(func, set_attrs=None):
+#     # First, ensure that we weren't called with unexpected arguments.
+#     if not callable(func):
+#         raise Exceptions.ManagedParameterClass.InvalidDecoratorUseException("This decorator takes no arguments.")
+#
+#     # Then, if special arguments were specified, then override the default attribute values with the new values.
+#     func_attrs = MPC_decorator_defaults if set_attrs is None else {**MPC_decorator_defaults, **set_attrs}
+#
+#     def func_giver(func):
+#         # Set all the MPC attributes on the function object, and return it.
+#         for attrname, attrvalue in func_attrs.items():
+#             setattr(func, attrname, attrvalue)
+#         return func
+#     return func_giver
+
+
+def MPC_CallbackBase(func, callback_name, is_inheritable, is_mandatory):
+    overridden_attrs = {
+        "__mpc_callback__" : True,
+        "__mpc_callback_name__" : callback_name,
+        "__mpc_inheritable__" : is_inheritable,
+        "__mpc_mandatory_inheritance__" : is_mandatory
+    }
+    return MPC_NoArgs_SpecialFunctionDecorator(func, overridden_attrs)
+
+def MPC_GetterCallback(func): return MPC_CallbackBase(func, "getter", True, False)
+def MPC_SetterCallback(func): return MPC_CallbackBase(func, "setter", True, False)
+def MPC_DellerCallback(func): return MPC_CallbackBase(func, "deller", True, False)
+
+def MPC_NonInheriting_GetterCallback(func): return MPC_CallbackBase(func, "getter", False, False)
+def MPC_NonInheriting_SetterCallback(func): return MPC_CallbackBase(func, "setter", False, False)
+def MPC_NonInheriting_DellerCallback(func): return MPC_CallbackBase(func, "deller", False, False)
+
+def MPC_MandatoryInheritance_GetterCallback(func): return MPC_CallbackBase(func, "getter", True, True)
+def MPC_MandatoryInheritance_SetterCallback(func): return MPC_CallbackBase(func, "setter", True, True)
+def MPC_MandatoryInheritance_DellerCallback(func): return MPC_CallbackBase(func, "deller", True, True)
+
+
+def MPC_AdapterTo(adapter_target_name_or_classdef):
     def func_giver(func):
-        func.__mpc_adapter__ = Adapter("To", target, func)
+        func.__mpc_adapter__ = True
+        func.__mpc_adapter_target__ = Adapter("To", adapter_target_name_or_classdef, func)
         return func
     return func_giver
 
-def MPC_AdapterFrom(target):
+def MPC_AdapterFrom(adapter_target_name_or_classdef):
     def func_giver(func):
-        func.__mpc_adapter__ = Adapter("From", target, func)
+        func.__mpc_adapter__ = True
+        func.__mpc_adapter_target__ = Adapter("From", adapter_target_name_or_classdef, func)
         return func
     return func_giver
 
-def MPC_GetterCallback(func):
-    func.__mpc_callback__ = "getter"
-    func.__inheritable__ = True
-    return func
 
-def MPC_SetterCallback(func):
-    func.__mpc_callback__ = "setter"
-    func.__inheritable__ = True
-    return func
-
-def MPC_DellerCallback(func):
-    func.__mpc_callback__ = "deller"
-    func.__inheritable__ = True
-    return func
-
-def MPC_NonInheriting_GetterCallback(func):
-    func.__mpc_callback__ = "getter"
-    func.__inheritable__ = False
-    return func
-
-def MPC_NonInheriting_SetterCallback(func):
-    func.__mpc_callback__ = "setter"
-    func.__inheritable__ = False
-    return func
-
-def MPC_NonInheriting_DellerCallback(func):
-    func.__mpc_callback__ = "deller"
-    func.__inheritable__ = False
-    return func
+# Returns whether or not the provided object is a ManagedParameterClass object or class definition.
+def is_mpc(obj):
+    return hasattr(obj, "__mpc__")
 
 class ManagedParameterClassMeta(FlipsideType):
 
@@ -443,45 +934,63 @@ class ManagedParameterClassMeta(FlipsideType):
         chainmap = ChainMap()
         for base in bases:
             if hasattr(base, "__mpc_chainmap__"):
-                chainmap.maps.append(base.__mpc_chainmap__)
+                chainmap.maps.extend(base.__mpc_chainmap__.maps)
             else:
-                chainmap.maps.append(ChainMap(base.__dict__))
+                chainmap.maps.append(base.__dict__)
         ret = {}
         ret["__mpc_chainmap__"] = chainmap.new_child(ret)
         return ret
 
+    # Enumerate all ManagedParameterClass bases, ordered in the order that they would be discovered by a breadth-
+    # first search. Among other things, this is used to determine the calling order for parent classes' __mpc_init__
+    # functions.
     @classmethod
-    def _recursive_enumerate_mpc_bases(mcs, bases):
+    def _breadth_first_enumerate_mpc_bases(mcs, bases):
         ret = []
-        for base in bases:
-            if not hasattr(base, "__mpc__"):
+        baseq = list(bases)
+        while len(baseq):
+            base = baseq[0]
+            baseq = baseq[1:]
+            if not is_mpc(base):
                 continue
-            # if base is ManagedParameterClass:
-            #     continue
             ret.append(base)
-            ret.extend(mcs._recursive_enumerate_mpc_bases(base.__bases__))
+            baseq.extend(list(base.__bases__))
         return ret
 
     @classmethod
     def resolve_inheritances(mcs, name, bases, attrs, **kwargs):
         original_attrnames = [attrname for attrname in attrs.keys()]
 
+        # First, resolve all inherited callbacks.
 
         attrs["inherited_callbacks"] = {"getter":[], "setter":[], "deller":[]}
         if "inherit_callbacks" in kwargs and not kwargs["inherit_callbacks"]:
             attrs["inherit_callbacks"] = False
         else:
             attrs["inherit_callbacks"] = True
-            for base in bases:
-                if hasattr(base, "mpc_callbacks"):
-                    for typ in ["getter", "setter", "deller"]:
-                        inherited_callbacks = [callback for callback in base.mpc_callbacks[typ] if callback[1].__inheritable__]
-                        attrs["inherited_callbacks"][typ] = [*attrs["inherited_callbacks"][typ], *inherited_callbacks]
+        for base in bases:
+            if is_mpc(base):
+                for typ in ["getter", "setter", "deller"]:
+                    potentially_inherited_callbacks = [callback for callback in base.mpc_callbacks[typ]
+                                                       if callback[1].__mpc_inheritable__]
+
+                    # If we have chosen to not inherit callbacks...
+                    if not attrs["inherit_callbacks"]:
+                        # Then only take the callbacks that have mandatory inheritance.
+                        inherited_callbacks = [callback for callback in potentially_inherited_callbacks
+                                               if callback[1].__mpc_mandatory_inheritance__]
+                    # If we have chosen to inherit callbacks...
+                    else:
+                        # Then take all inheritable callbacks.
+                        inherited_callbacks = potentially_inherited_callbacks
+                    attrs["inherited_callbacks"][typ] = [*attrs["inherited_callbacks"][typ], *inherited_callbacks]
 
         attrs["mpc_callbacks"] = attrs["inherited_callbacks"].copy()
         for typ in ["getter", "setter", "deller"]:
             attrs["mpc_callbacks"][typ] = attrs["mpc_callbacks"][typ].copy()
 
+
+        # Then, resolve all inherited adapters.
 
         attrs["inverse_adapter_bindings"] = {"To":[] , "From":[]}
         attrs["inherited_to_adapters"] = {}
@@ -643,7 +1152,9 @@ class ManagedParameterClassMeta(FlipsideType):
 
     @staticmethod
     def _initfunc(self, *args, **kwargs):
-        super(VerbosityInterface, self).__init__()
+
+        for initfunc in self.__mpc_non_mpc_initfuncs__:
+            initfunc(self, *args, **kwargs)
 
         if len(args)+len(kwargs) > len(self.argspec):
             if len(self.argspec):
@@ -692,15 +1203,21 @@ class ManagedParameterClassMeta(FlipsideType):
                 default = var.default
                 default_type = default.__class__
                 default_typename = default_type.__name__
-                default_type_is_builtin_type = default_typename in dir(builtins) and default_type is getattr(builtins, default_typename)
+                default_type_is_builtin_type = default_typename in BUILTINS_DIR and default_type is getattr(builtins, default_typename)
 
                 if default_type_is_builtin_type:
-                    is_mutable = issubclass(default_type, (MutableSequence, MutableSet, MutableMapping))
+                    is_mutable = default_type in MUTABLE_BUILTINS
                 else: # we're dealing with a user-defined type
                     is_mutable = True
 
                 if is_mutable:
-                    new_value = copy.deepcopy(default)
+                    # if we're dealing with a builtin type, we can just pass the original object to the type's
+                    # constructor for a quick duplication (e.g. list, dict, bytes, etc)
+                    if default_type_is_builtin_type:
+                        new_value = default_type(default)
+                    # otherwise, we need to bring out the big guns.
+                    else:
+                        new_value = copy.deepcopy(default)
                 else:
                     new_value = default # immutable objects will not change so we can do this just fine
 
@@ -752,7 +1269,7 @@ class ManagedParameterClassMeta(FlipsideType):
         # their post-instantiation code in the __mpc_init__ function as required by MPC. We exclude
         # _ManagedParameterClass from this constraint because we put the useless __init__ function in there to satisfy
         # static analyzers.
-        if "__init__" in attrs and name != "ManagedParameterClass":
+        if "__init__" in attrs and name != "_ManagedParameterClass":
             if "__mpc_python_init_ok__" not in attrs or not attrs["__mpc_python_init_ok__"]:
                 raise Exceptions.ManagedParameterClass.InitDisallowedInMPCImplementationsException(
                     "__init__ cannot be used in MPC implementations! Instead, declare the instance variables in the " +
@@ -772,32 +1289,69 @@ class ManagedParameterClassMeta(FlipsideType):
             else:
                 attrs["__init__"] = mcs._initfunc
 
-        # cull the appended classname prefixes from any "private" attributes (i.e., attributes starting with two
-        # underscores, and not ending with two underscores). We don't want that in our framework.
-        modify = {}
-        cull_prefix = f"_{name}"
-        for attrname, attr in attrs.items():
-            if attrname.startswith(cull_prefix):
-                modify[attrname] = attrname[len(cull_prefix):]
-        for oldattrname, newattrname in modify.items():
-            attrs[newattrname] = attrs[oldattrname]
-            del attrs[oldattrname]
+        # For all callable attributes of this class, mark the class name that they were defined in
+        for attr in filter(lambda attr: isinstance(attr, types.FunctionType), attrs.values()):
+            attr.__mpc_defined_in_class_name__ = name
+
+        # If this MPC is inheriting from a non-MPC object, then we want to honor any __init__ functions defined in
+        # those bases.
+        attrs["__mpc_non_mpc_initfuncs__"] = []
+        # First, add all non-MPC initfuncs that might have been defined in the parent MPCs or their parent classes.
+        for base in bases:
+            if hasattr(base, "__mpc__"):
+                attrs["__mpc_non_mpc_initfuncs__"].extend(base.__mpc_non_mpc_initfuncs__)
+            # If we're inheriting from a non-MPC class, add that to the list of non-MPC __init__ functions we need
+            # to call.
+            else:
+                # If it's just a default __init__ function, then ignore it.
+                if not (base.__init__ is object.__init__):
+                    attrs["__mpc_non_mpc_initfuncs__"].append(base.__init__)
+
+        if Config.ManagedParameterClass.NEUTER_PRIVATE_VARIABLE_FUNCTIONALITY:
+            # cull the appended classname prefixes from any "private" attributes (i.e., attributes starting with two
+            # underscores, and not ending with two underscores). We don't want that in our framework.
+            modify = {}
+            cull_prefix = f"_{name}"
+            for attrname, attr in attrs.items():
+                if attrname.startswith(cull_prefix):
+                    modify[attrname] = attrname[len(cull_prefix):]
+            for oldattrname, newattrname in modify.items():
+                attrs[newattrname] = attrs[oldattrname]
+                del attrs[oldattrname]
 
         if not len(bases):
             bases = (object, )
-        attrs["__mpc_bases__"] = tuple(mcs._recursive_enumerate_mpc_bases(bases))
+
+        # The __mpc_bases__ attribute contains a breadth-first enumeration of all ManagedParameterClass bases of this
+        # object. It is primarily used to enumerate the __mpc_meta_new_callback__'s below. We put the mpc_bases in an
+        # OrderedDict because Python lacks a built-in OrderedSet class :(
+        mpc_bases = OrderedDict()
+        attrs["__mpc_bases__"] = mpc_bases
+        for base in mcs._breadth_first_enumerate_mpc_bases(bases):
+            mpc_bases[base] = True
+
+        # Resolve any inherited callbacks, instance variables, etc.
         mcs.resolve_inheritances(name, bases, attrs, **kwargs)
 
+        # The _do___new___stuff function returns a list of instance variables defined in this class definition,
+        # because after we create the actual class definition object, each of these instance variable objects
+        # will need to know the class definition object in which they were defined. This is done towards the end
+        # of this __new__ function.
         variableattributes_defined_in_this_class_definition = mcs._do___new___stuff(attrs)
 
-        if "__meta_new_callback__" in attrs:
-            attrs["__meta_new_callback__"].__func__(mcs, name, bases, attrs, **kwargs)
-        for base in attrs["__mpc_bases__"]:
+        # The __mpc_meta_new_callback__ static method, if defined in the class definition, is called here. This allows
+        # MPC implementations to control their own class' construction, without having to deal with subclassing the
+        # ManagedParameterClassMeta metaclass.
+        if "__mpc_meta_new_callback__" in attrs:
+            # Instead of calling the method directly, we call the function contained in its __func__ attribute, because
+            # we want the caller to be able to define the class without adding a @staticmethod decorator before it.
+            attrs["__mpc_meta_new_callback__"].__func__(mcs, name, bases, attrs, **kwargs)
+        for base in attrs["__mpc_bases__"].keys():
             # by using __dict__ instead of __dir__, we only get the functions that are specified
             # in this specific class definition, instead of those that may be inherited from base
             # classes.
-            if "__meta_new_callback__" in base.__dict__:
-                base.__meta_new_callback__(mcs, name, bases, attrs, **kwargs)
+            if "__mpc_meta_new_callback__" in base.__dict__:
+                base.__mpc_meta_new_callback__(mcs, name, bases, attrs, **kwargs)
 
         # this does two things: firstly it significantly speeds up the MPC objects' attribute accesses, including
         # the implicit accesses performed by the property access hooks. Secondly, it blocks the user from using any
@@ -806,12 +1360,17 @@ class ManagedParameterClassMeta(FlipsideType):
         # With this defined, the only way for an MPC subclass to interact with instance variables is through
         # declaring them as VariableAttributes!
         if Config.ManagedParameterClass.ENABLE_SLOTS_OPTIMIZATION:
+            attrs["__mpc_non_mpc_slots__"] = []
+            for base in bases:
+                if hasattr(base, "__mpc_non_mpc_slots__"):
+                    attrs["__mpc_non_mpc_slots__"].extend(base.__mpc_non_mpc_slots__)
+
             # We only need these two variables in the __slots__ - the rest of them are either defined earlier in
             # __new__ and so are class variables as far as the Python class constructor is concerned. These two need
             # to be placed in __slots__ because they are populated upon instantiation of the class object.
-            __slots__ = ["mpc_display_args", "mpc_display_kwargs"]
+            __slots__ = set(["mpc_display_args", "mpc_display_kwargs"]+attrs["__mpc_non_mpc_slots__"])
 
-        ret = FlipsideType.__new__(mcs, name, bases, attrs, **kwargs)
+        ret = super().__new__(mcs, name, bases, attrs, **kwargs)
 
         if "__mpc_print_accesses__" in attrs:
             if type(ret.__mpc_print_accesses__) not in [list,tuple]:
@@ -869,15 +1428,15 @@ class ManagedParameterClassMeta(FlipsideType):
 
         remove = []
         for attrname, attr in attrs.items():
-            if callable(attr) and hasattr(attr, "__mpc_callback__"):
-                typ = attr.__mpc_callback__
+            if callable(attr) and hasattr(attr, "__mpc_callback__") and attr.__mpc_callback__:
+                typ = attr.__mpc_callback_name__
                 # This None will be replaced with the instantiated class definition
                 attrs["mpc_callbacks"][typ].insert(0, (None, attr))
 
         for attrname, attr in attrs.items():
             if callable(attr):
-                adapter = getattr(attr, "__mpc_adapter__", None)
-                if adapter:
+                if hasattr(attr, "__mpc_adapter__") and attr.__mpc_adapter__:
+                    adapter = getattr(attr, "__mpc_adapter_target__")
                     adapterdict = attrs["mpc_to_adapters"] if adapter.to_or_from == "To" else attrs["mpc_from_adapters"]
                     adapterdict[adapter.targetclassname] = adapter
 
@@ -920,7 +1479,7 @@ class ManagedParameterClassMeta(FlipsideType):
         else:
             _, finalvalue = changes[-1]
         try:
-            paramobj.validate(finalvalue)
+            paramobj.validate(finalvalue, self.verbosity)
         except Exceptions.ManagedParameterClass.InstanceVariable.ValidationFailure as e:
             errmsg = f"Variable {attrname} failed its validation in the {operation_name}."
             if finalvalue is not ret:
@@ -984,13 +1543,11 @@ class ManagedParameterClassMeta(FlipsideType):
         self.varspec[attrname].__mpc_block_print_access_recursion__ = False
 
     @classmethod
-    def do_preliminary_stuff(mcs, self, action_name, attrname, attrs, setvalue=_print_access_Nonetype):
-        varobj = self.varspec[attrname]
-        if (varobj.print_accesses or varobj.verbosity > 0) and not varobj.__mpc_block_print_access_recursion__:
+    def do_preliminary_stuff(mcs, self, action_name, attrname, varobj, setvalue=_print_access_Nonetype):
+        if (varobj.print_accesses or self.verbosity > 0) and not varobj.__mpc_block_print_access_recursion__:
             mcs.print_access(self, action_name, attrname, setvalue)
-        if self.synchronize_child_verbosities and setvalue is not ManagedParameterClassMeta._print_access_Nonetype:
-            if isinstance(setvalue, ManagedParameterClass) and setvalue.verbosity < self.verbosity:
-                setvalue.verbosity = self.verbosity
+        if setvalue is not ManagedParameterClass._print_access_Nonetype:
+            return varobj.convert_if_necessary(setvalue, self.verbosity)
 
     @classmethod
     def give_getter(mcs, attrname, attrs):
@@ -999,7 +1556,7 @@ class ManagedParameterClassMeta(FlipsideType):
         callbacks = paramobj.callbacks["getter"]
 
         def getter(self):
-            mcs.do_preliminary_stuff(self, "get", attrname, attrs)
+            mcs.do_preliminary_stuff(self, "get", attrname, paramobj)
             ret = getattr(self, _attrname)
             if ret is _None:
                 err = Exceptions.ManagedParameterClass.InstanceVariable.UnassignedValueException(
@@ -1026,7 +1583,7 @@ class ManagedParameterClassMeta(FlipsideType):
         callbacks = paramobj.callbacks["setter"]
 
         def setter(self, newval):
-            mcs.do_preliminary_stuff(self, "set", attrname, attrs, newval)
+            newval = mcs.do_preliminary_stuff(self, "set", attrname, paramobj, newval)
             if self.varspec[attrname].immutable and not getattr(self, _attrname) is _None:
                 raise Exceptions.ManagedParameterClass.InstanceVariable.ImmutableVariableModificationException(
                     f"Cannot reassign the value of the immutable variable {attrname}"
@@ -1050,7 +1607,7 @@ class ManagedParameterClassMeta(FlipsideType):
         callbacks = paramobj.callbacks["deller"]
 
         def deller(self):
-            mcs.do_preliminary_stuff(self, "del", attrname, attrs)
+            mcs.do_preliminary_stuff(self, "del", attrname, paramobj)
             if self.varspec[attrname].immutable and not getattr(self, _attrname) is _None:
                 raise Exceptions.ManagedParameterClass.InstanceVariable.ImmutableVariableModificationException(
                     f"Cannot delete the value of the immutable variable {attrname}"
@@ -1068,11 +1625,12 @@ class ManagedParameterClassMeta(FlipsideType):
             return mcs.give_getter(attrname,attrs)
 
         _attrname = "_{}".format(attrname)
+        paramobj = attrs["varspec"][attrname]
         mcs_getterfunc = mcs.give_getter(attrname, attrs)
         mcs_setterfunc = mcs.give_setter(attrname, attrs)
 
         def getter(self):
-            mcs.do_preliminary_stuff(self, "get CachedProperty", attrname, attrs)
+            mcs.do_preliminary_stuff(self, "get CachedProperty", attrname, paramobj)
             ret = getattr(self, _attrname)
             if ret is _None:
                 if self.varspec[attrname].print_accesses or self.verbosity > 1:
@@ -1096,10 +1654,11 @@ class ManagedParameterClassMeta(FlipsideType):
             return mcs.give_setter(attrname, attrs)
 
         _attrname = "_{}".format(attrname)
+        paramobj = attrs["varspec"][attrname]
         mcs_setterfunc = mcs.give_setter(attrname, attrs)
 
         def setter(self,newval):
-            mcs.do_preliminary_stuff(self, "set CachedProperty", attrname, attrs, newval)
+            mcs.do_preliminary_stuff(self, "set CachedProperty", attrname, paramobj, newval)
             if hasattr(setterfunc, "__self__"): # If it has this, it is a bound method.
                 newval = setterfunc(newval)
             else:
@@ -1114,10 +1673,11 @@ class ManagedParameterClassMeta(FlipsideType):
             return mcs.give_deller(attrname, attrs)
 
         _attrname = "_{}".format(attrname)
+        paramobj = attrs["varspec"][attrname]
         mcs_dellerfunc = mcs.give_deller(attrname, attrs)
 
         def deller(self):
-            mcs.do_preliminary_stuff(self, "del CachedProperty", attrname, attrs)
+            mcs.do_preliminary_stuff(self, "del CachedProperty", attrname, paramobj)
             if hasattr(dellerfunc, "__self__"): # If it has this, it is a bound method.
                 dellerfunc()
             else:
@@ -1129,7 +1689,7 @@ class ManagedParameterClassMeta(FlipsideType):
 _private_attribute_pattern = re.compile(r"^_[^_].*(__.+_?)$")
 
 
-class ManagedParameterClass(VerbosityInterface, metaclass=ManagedParameterClassMeta, globaltype=True):
+class _ManagedParameterClass(FlipsideObject, metaclass=ManagedParameterClassMeta):
     __mpc__ = True
 
     synchronize_child_verbosities = Config.ManagedParameterClass.DEFAULT_SYNCHRONIZE_CHILD_VERBOSITIES
@@ -1149,6 +1709,9 @@ class ManagedParameterClass(VerbosityInterface, metaclass=ManagedParameterClassM
     #         # add all those to the queue and repeat
     #         pass
 
+    # @staticmethod
+    # def __mpc_meta_new_callback__(mcs, name, bases, attrs, **kwargs):
+    #     VerbosityInterface._verbosity_mpc_meta_callback(name, bases, attrs)
 
     def cast_to(self, otherclass, *args, **kwargs):
         classname = otherclass.__name__
@@ -1176,13 +1739,12 @@ class ManagedParameterClass(VerbosityInterface, metaclass=ManagedParameterClassM
         except KeyError:
             raise Exceptions.ManagedParameterClass.Adapters.MissingAdapterException(
                 f"Could not find any adapter or combination of adapters to cast to {cls.__qualname__} from {classname}."
-                if cls.verbosity >= 0 else ""
             )
         ret = adapter.adapterfunc(otherinstance, *args, **kwargs)
         if type(ret) != cls:
             raise Exceptions.ManagedParameterClass.Adapters.InvalidAdapterReturnValueException(
                 f"The adapter {adapter.adapterfunc.__qualname__} was expected to return an instance of type {cls}, " +
-                f"but instead returned an instance of type {ret.__class__.__qualname__}." if cls.verbosity >= 0 else ""
+                f"but instead returned an instance of type {ret.__class__.__qualname__}."
             )
         return ret
 
@@ -1199,7 +1761,6 @@ class ManagedParameterClass(VerbosityInterface, metaclass=ManagedParameterClassM
             except Exception as e:
                 if suppress_errors:
                     valuestr = f"[Error displaying value of {list(self.argspec.keys())[i]}]"
-                    # print(e)
                 else:
                     raise
             argstrs.append(valuestr)
@@ -1211,7 +1772,6 @@ class ManagedParameterClass(VerbosityInterface, metaclass=ManagedParameterClassM
             except Exception as e:
                 if suppress_errors:
                     valuestr = f"[Error displaying value of {key}]"
-                    # print(e)
                 else:
                     raise
             kwargstrs.append(valuestr)
@@ -1221,6 +1781,13 @@ class ManagedParameterClass(VerbosityInterface, metaclass=ManagedParameterClassM
                               ", ".join(list(filter(None, [argstring, kwargstring]))))
         return ret
 
+    # This is an overridden __getattribute__ that removes Python's default private variable functionality, where
+    # __myvar is only accessible as __myvar by functions in that same class definition since it is saved as
+    # __[class name]_myvar in the object's __dict__. This slows the class down substantially, so I'm removing it
+    # for now - see right below this class definition where this function is deleted from the class definition.
+    # However, I'm keeping it in the body of this class definition because the static analysis gods get very upset
+    # if I do not. This functionality can be re-enabled by modifying the NEUTER_PRIVATE_VARIABLE_FUNCTIONALITY
+    # setting in Config.py.
     def __getattribute__(self, key):
         global _private_attribute_pattern
 
@@ -1236,7 +1803,43 @@ class ManagedParameterClass(VerbosityInterface, metaclass=ManagedParameterClassM
     def __init__(self, *args, **kwargs):
         pass
 
+if Config.ManagedParameterClass.NEUTER_PRIVATE_VARIABLE_FUNCTIONALITY:
+    # This is an optimization, since overriding __getattribute__ incurs a lot of overhead.
+    del _ManagedParameterClass.__getattribute__
 
+
+# todo: this will provide a setter/deller callback that synchronizes the verbosities of any VerbosityInterface
+#       instances assigned to InstanceVariable attribute values.
+class VerbosityInterface(_ManagedParameterClass):
+    synchronize_child_verbosities = True #InstanceVariable(False, typing=bool)
+
+    # This contains a mapping of objects that are imposing a overridden verbosity value on this VerbosityInterface
+    # object. Mapping has key=[id of verbosity-imposer] and value=[imposed verbosity].
+    owner_imposed_verbosities = InstanceVariable({}, static=True)
+
+    @MPC_MandatoryInheritance_SetterCallback
+    def maybe_synchronize_child_verbosity_on_set(self, attrname, tentative_value):
+        if self.synchronize_child_verbosities and isinstance(tentative_value, VerbosityInterface):
+            tentative_value.owner_imposed_verbosities[id(self)] = self.verbosity
+            tentative_value.verbosity = max(tentative_value.owner_imposed_verbosities.values())
+        return tentative_value
+
+    @MPC_MandatoryInheritance_DellerCallback
+    def maybe_synchronize_child_verbosity_on_del(self, attrname):
+        current_value = getattr(self, f"_{attrname}")
+        if self.synchronize_child_verbosities and isinstance(current_value, VerbosityInterface):
+            del current_value.owner_imposed_verbosities[id(self)]
+            if len(current_value.owner_imposed_verbosities):
+                current_value.verbosity = max(current_value.owner_imposed_verbosities.values())
+            else:
+                # This will delete the instance verbosity attribute, forcing the object to fall back to the class-
+                # defined verbosity attribute. The assert statement just ensures that we're right about that assumption.
+                assert "verbosity" in current_value.__dict__
+                del current_value.verbosity
+
+
+class ManagedParameterClass(VerbosityInterface, globaltype=True):
+    pass
 
 
 

@@ -12,10 +12,11 @@ class Traversable(ExcTree):
     class ChildNotFoundException(ExcTree): pass
     class NodeRemovalException(ExcTree): pass
     class NodeReplacementException(ExcTree): pass
+    class DisallowedAbsoluteIndexingException(ExcTree): pass
     class NodeTraversalException(ExcTree):
-        __extra_instance_variables__ = { "node" : None, "newtoken" : None }
+        __exctree_extra_instance_variables__ = { "node" : None, "newtoken" : None, "remaining_identifier" : None }
     class NodeNotFoundException(ExcTree):
-        __extra_instance_variables__ = { "node" : None, "newtoken" : None }
+        __exctree_extra_instance_variables__ = { "node" : None, "newtoken" : None, "remaining_identifier" : None }
     class RootNodeAssignmentException(ExcTree): pass
 
     @ExceptionDomain
@@ -24,6 +25,9 @@ class Traversable(ExcTree):
 
 @ExceptionDomain
 class ManagedParameterClass(ExcTree):
+    @FatalException
+    class InvalidDecoratorUseException(ExcTree): pass
+
     class InheritanceConflictException(ExcTree): pass
     class InitDisallowedInMPCImplementationsException(ExcTree): pass
     class InitArgumentHandlingException(ExcTree): pass
@@ -31,18 +35,26 @@ class ManagedParameterClass(ExcTree):
 
     @ExceptionDomain
     class Adapters(ExcTree):
-        class MissingAdapterException(ExcTree): pass
+        @FatalException
         class InvalidAdapterReturnValueException(ExcTree): pass
+        @FatalException
         class InvalidAdapterDecoratorTargetSpecificationException(ExcTree): pass
+        class MissingAdapterException(ExcTree): pass
 
     @ExceptionDomain
     class InstanceVariable(ExcTree):
+        @FatalException
+        class InvalidTypingSpecification(ExcTree): pass
+        @FatalException
+        class InvalidDataContainerSpecification(ExcTree): pass
         class ImmutableVariableModificationException(ExcTree): pass
         class StaticVariableOverrideException(ExcTree): pass
         class IllegalOverrideException(ExcTree): pass
         class UnrecognizedArgumentException(ExcTree): pass
         class UnassignedValueException(ExcTree): pass
         class ValidationFailure(ExcTree):
+            @FatalException
+            class InitializationTypingConflictException(ExcTree): pass
             class TypingConflictException(ExcTree): pass
             class ValidationCallbackFailureException(ExcTree): pass
 
@@ -68,6 +80,7 @@ class TransparentWrapper(ExcTree):
     class ArgumentCountException(ExcTree): pass
     class DatatypeMixingException(ExcTree): pass
     class GenerationFromOperationObjectException(ExcTree): pass
+    class
 
 @ExceptionDomain
 class Node(ExcTree):

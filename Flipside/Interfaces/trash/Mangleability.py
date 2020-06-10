@@ -12,7 +12,7 @@ __all__ = [
 class MangleabilityInterface(ManagedParameterClass,globaltype=True):
 
     @staticmethod
-    def __meta_new_callback__(mcs,name,bases,attrs,**kwargs):
+    def __mpc_meta_new_callback__(mcs,name,bases,attrs,**kwargs):
         callbacks = {}
 
         for attrname,attr in attrs.items():

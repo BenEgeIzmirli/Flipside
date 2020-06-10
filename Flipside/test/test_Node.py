@@ -3,7 +3,7 @@ from Flipside.Node import *
 from Flipside.util.Data import Data
 from Flipside.Interfaces.metainterfaces.ManagedParameterClass import _None
 from Flipside.util.Traversable import *
-from Flipside.test.fake_dataclasses import *
+from Flipside.test._fake_dataclasses import *
 
 
 class TestNode(TestCase):
@@ -11,14 +11,23 @@ class TestNode(TestCase):
     class Basic_NodeContainer:
         def __init__(self):
             self.trav = Traversable()
+
             self.trav["a"] = Node(self.trav["a"])
             # self.trav["a"] refers to the Node object, .data refers to the .data attribute of the Traversable object,
-            # .data.data refers to the .data attribute of the Node object contained by the Traversable object
+            # .data.data refers to the .data attribute of the Node object contained by the Traversable object.
             self.trav["a"].data.data = int_stlc(8,5,255)
+
             self.trav["b"] = Node(self.trav["b"])
-            # self.trav["a"] refers to the Node object, .data refers to the .data attribute of the Traversable object,
-            # .data.data refers to the .data attribute of the Node object contained by the Traversable object
+            # self.trav["b"] refers to the Node object, .data refers to the .data attribute of the Traversable object,
+            # .data.data refers to the .data attribute of the Node object contained by the Traversable object.
             self.trav["b"].data.data = variable_bitnum_int_modulo_stlc(8,8)
+
+            self.trav["c"] = NodeWrapper(self.trav["b"])
+            # # self.trav["b"] refers to the Node object, .data refers to the .data attribute of the Traversable object,
+            # # .data.data refers to the .data attribute of the Node object contained by the Traversable object.
+            # # self.trav["b"].data refers to the variable_bitnum_int_modulo_stlc object contained in the "b" node of
+            # # the Traversable object.
+            # self.trav["c"].data.data = self.trav["b"].data
 
 
     def test_basic(self):
@@ -53,18 +62,17 @@ class TestNode(TestCase):
 
     def test_nodewrapper(self):
         nc = TestNode.Basic_NodeContainer()
-        nw = NodeWrapper(nc.trav["b"])
+        nw = nc.trav["c"].data
         nw_plus_3 = nw + 3
 
-        self.assertEqual(nw._value, _None)
-        self.assertEqual(nw._data, _None)
+        self.assertEqual(_None, nw._value)
+        self.assertEqual(_None, nw._data)
 
-        self.assertEqual(nw_plus_3._value, _None)
+        self.assertEqual(_None, nw_plus_3._value)
 
-        self.assertIsInstance(nw.data, Node)
-        self.assertEqual(nw, 3)
+        self.assertEqual(3, nw)
 
-        self.assertEqual(nw_plus_3, 6)
+        self.assertEqual(6, nw_plus_3)
 
     def test_repr(self):
         nc = TestNode.Basic_NodeContainer()

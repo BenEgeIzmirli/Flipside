@@ -1,25 +1,134 @@
 from unittest import TestCase
-from Flipside.Interfaces.LazyContainer import StaticallyTypedLazyContainer
-from Flipside.Interfaces.TransparentWrapper import StaticallyTypedTransparentWrapper
-from Flipside.Node import *
-from Flipside.util.Data import Data
 from Flipside.Interfaces.metainterfaces.ManagedParameterClass import *
 from Flipside.Region import Region
-from numpy.random import randint
+from Flipside.Node import *
+from Flipside.test._fake_dataclasses import *
+from Flipside.util.Instrumentation import flipside_instrument_function
+
 
 class TestRegion(TestCase):
 
-    class int_wrapper(int_stlc, StaticallyTypedTransparentWrapper):
-        pass
+    def test_instrumentation(self):
+        # global test function for all instrumentation functionality
+        class test(ManagedParameterClass):
+            def func(self, arg, kwarg=None):
+                # Test local variable instrumentation
+                d = {}
+                a = 5
+                d2 = d + 3 + a
+                a = 7
+                d["e"] = 1234
+                self["this should not be modified"] = 4
+                listcomp = [i for i in range(a) if i % 2]
+
+                # Test if statement instrumentation
+                if arg:
+                    if arg == 5 or arg == 6:
+                        if not arg:
+                            if len(arg):
+                                pass
+                            elif arg:
+                                pass
+                            else:
+                                pass
+                        elif arg:
+                            pass
+                        pass
+                    else:
+                        pass
+
+                # Test for and while loop instrumentation
+                for i, j in range(self["asdf"]):
+                    for i in arg:
+                        while arg:
+                            pass
+                    else:
+                        while arg == 3:
+                            pass
+                        else:
+                            pass
+
+        def compare_lines(l1, l2):
+
+            # If they're both empty, return True
+            if not len(l1) and not len(l2):
+                return True
+
+            # Since they are not both empty, if either of them is empty, return False, UNLESS the non-empty one
+            # is only spaces
+            if not len(l1) or not len(l2):
+                if not l1.strip() and not l2.strip():
+                    return True
+                return False
+
+            # Remove all non-indentation spaces from both l1 and l2
+            def remove_non_indentation_spaces(s):
+                ret = ""
+                indentation_spaces = True
+                for c in s:
+                    if c == " ":
+                        if indentation_spaces:
+                            ret += c
+                    else:
+                        indentation_spaces = False
+                        ret += c
+                return ret
+            l1 = remove_non_indentation_spaces(l1)
+            l2 = remove_non_indentation_spaces(l2)
+
+            # If both non-indentation-spaces-removed lines have no non-space content, then return True
+            if not l1.strip() and not l2.strip():
+                return True
 
 
-    def test_basic(self):
-        class MyRegion(Region):
-            def flip(self):
-                self["a"] = TestRegion.int_stlc(8, 50, 70)
-                self["b"] = TestRegion.int_wrapper(8, 80, 100)
+            # If the provided lines are not equal with all non-indentation spaces removed, then return False. Otherwise,
+            # return True.
+            return l1 == l2
 
-        r = MyRegion()
+        instrumented_funcstr_should_be = 'def func(self,arg,kwarg=None):\n    self._statevardict["arg"] = arg\n    self._statevardict["kwarg"] = kwarg\n    # Test local variable instrumentation\n    self._statevardict["d"] = {}\n    self._statevardict["a"] = 5\n    self._statevardict["d2"] = self._statevardict["d"] + 3 + self._statevardict["a"]\n    self._statevardict["a"] = 7\n    self._statevardict["d"]["e"] = 1234\n    self["this should not be modified"] = 4\n    self._statevardict["listcomp"] = [self._statevardict["i"] for self._statevardict["i"] in range(self._statevardict["a"]) if self._statevardict["i"]%2]\n\n    # Test if statement instrumentation\n    if ConditionalOperation(self, self._statevardict["arg"], optype="if", continuation=None):\n        if ConditionalOperation(self, self._statevardict["arg"] == 5 or self._statevardict["arg"] == 6, optype="if", continuation="else"):\n            if ConditionalOperation(self, not self._statevardict["arg"], optype="if", continuation="elif"):\n                if ConditionalOperation(self, len(self._statevardict["arg"]), optype="if", continuation="elif"):\n                    pass\n                elif ConditionalOperation(self, self._statevardict["arg"], optype="elif", continuation="else"):\n                    pass\n                else:\n                    pass\n                ConditionalOperation(self, end=True)\n            elif ConditionalOperation(self, self._statevardict["arg"], optype="elif", continuation=None):\n                pass\n            ConditionalOperation(self, end=True)\n            pass\n        else:\n            pass\n        \n    # Test for and while loop instrumentation\n        ConditionalOperation(self, end=True)\n    ConditionalOperation(self, end=True)\n    for self._statevardict["i"],self._statevardict["j"] in ConditionalOperation(self, range(self["asdf"]), optype="for", continuation=None):\n        for self._statevardict["i"] in ConditionalOperation(self, self._statevardict["arg"], optype="for", continuation="else"):\n            if self._breakflag:\n                self._breakflag = False\n                break\n\n            while ConditionalOperation(self, self._statevardict["arg"], optype="while", continuation=None):\n                pass\n        else:\n            while ConditionalOperation(self, self._statevardict["arg"] == 3, optype="while", continuation="else"):\n                if self._breakflag:\n                    self._breakflag = False\n                    break\n\n                pass\n            else:\n                pass\n            ConditionalOperation(self, end=True)\n        ConditionalOperation(self, end=True)\n'
+        instrumented_funcstr = flipside_instrument_function(test.func, return_new_function=False)
+        print(instrumented_funcstr)
+
+        correct_lines = instrumented_funcstr_should_be.splitlines()
+        this_lines = instrumented_funcstr.splitlines()
+
+        # strip all empty lines from both
+        correct_lines = list(filter(lambda line: line.strip(), correct_lines))
+        this_lines = list(filter(lambda line: line.strip(), this_lines))
+
+        def diffstr():
+            ret = ""
+            for i in range(len(this_lines)):
+                this_line = this_lines[i]
+                correct_line = correct_lines[i]
+                if compare_lines(this_line, correct_line):
+                    ret += f"    {this_line}\n"
+                else:
+                    ret += f"--- {correct_line}\n"
+                    ret += f"+++ {this_line}\n"
+            return ret
+
+        if len(correct_lines) != len(this_lines):
+            self.fail(f"flipside_instrument_function returned an unexpected number of lines:\n{diffstr()}")
+
+        all_lines_are_equal = all(compare_lines(correct_lines[i], this_lines[i]) for i in range(len(this_lines)))
+        self.assertTrue(all_lines_are_equal, f"\n{diffstr()}")
+
+    # def test_basic(self):
+    #     class MySubRegion(Region):
+    #         def flip(self):
+    #             self["c"] = int_stlc(8, 30, 50)
+    #     class MyRegion(Region):
+    #         def flip(self):
+    #             self["a"] = int_stlc(8, 50, 70)
+    #             self["b"] = MySubRegion()
+    #
+    #     r = MyRegion()
+    #
+    #     rbytes = r.dataobj.tobytes()
+    #
+    #     self.assertTrue(rbytes[0]>=50 and rbytes[0]<= 70)
+    #     self.assertTrue(rbytes[1]>=30 and rbytes[1]<= 50)
 
 
 

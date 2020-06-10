@@ -200,10 +200,21 @@ class Traversable(Types.FlipsideObject, defaultdict, globaltype=True):
                     create_indeterminates = False,
                     # If this is True, then negative indices (as in trav["a:-1"]) are disallowed and will raise a
                     # NegativeIndexException.
-                    raise_on_negative_indices = False):
+                    raise_on_negative_indices = False,
+                    # If this is True, then absolute paths (such as trav["/a/b"]) are allowed. If it is False, then
+                    # trying to access absolute paths will raise a DisallowedAbsoluteIndexingException.
+                    allow_absolute_paths = True):
         if len(identifier) == 0:
             return self
-        node = self.root() if identifier[0] == "/" else self
+        if identifier[0] == "/":
+            if not allow_absolute_paths:
+                raise Exceptions.Traversable.DisallowedAbsoluteIndexingException(
+                    f"Because allow_absolute_paths evaluated to False, cannot perform absolute lookups with "
+                    f"identifier {identifier}"
+                )
+            node = self.root()
+        else:
+            node = self
         sections = list(filter(None,identifier.split("/")))
         for i, tokenstr in enumerate(sections):
             if not tokenstr or tokenstr == ".":
@@ -230,6 +241,7 @@ class Traversable(Types.FlipsideObject, defaultdict, globaltype=True):
                     ret = Exceptions.Node.NodeNotFoundException("{}/{}".format(node.full_name(),repr(newtoken)))
                     ret.node = node
                     ret.newtoken = newtoken
+                    ret.remaining_identifier = "/".join(sections[i:])
                     raise ret
             nodelist = super(defaultdict,node).__getitem__(newtoken.tag)
             indexerror = None
@@ -239,6 +251,7 @@ class Traversable(Types.FlipsideObject, defaultdict, globaltype=True):
                         ret = Exceptions.Node.NodeNotFoundException("{}/{}".format(node.full_name(),repr(newtoken)))
                         ret.node = node
                         ret.newtoken = newtoken
+                        ret.remaining_identifier = "/".join(sections[i:])
                         raise ret
                 newnode = nodelist.__getitem__(newtoken.index,create_indeterminates)
             except IndexError:
