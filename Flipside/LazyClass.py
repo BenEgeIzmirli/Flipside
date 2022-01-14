@@ -5,6 +5,7 @@ from Flipside.Exceptions import *
 from Flipside.MagicMethods import *
 from Flipside.InstanceVariables import *
 from Flipside.Stats import *
+from Flipside.Config import _ConfigParamLazyProxy
 from collections import OrderedDict
 
 class LazyClassMeta(Types.FlipsideType, globaltype=True):
@@ -101,6 +102,11 @@ class LazyClassMeta(Types.FlipsideType, globaltype=True):
 
         def getter(self):
             ret = getattr(self, _attrname)
+            if isinstance(ret, _ConfigParamLazyProxy):
+                ret = ret.get()
+            iv_object = self.varspec[attrname]
+            if iv_object.print_accesses:
+                print(f"Getting value of variable {attrname} for object {self}... ", end='')
             if isinstance(ret, Types.get_global_type("LazyClass")):
                 # if self._matching_mode:
                 #     # at this point, ret is guaranteed to be a LazyClass, and since we are in matching mode,
@@ -124,10 +130,12 @@ class LazyClassMeta(Types.FlipsideType, globaltype=True):
                 # else:
                 #
                 ret = ret.value
-            if not self.varspec[attrname].validate(ret):
+            if not iv_object.validate(ret):
                 raise Exception("Variable {} resolved to a value with type {}, which is illegal according to the typing schema.".format(
                     attrname,type(ret)
                 ))
+            if iv_object.print_accesses:
+                print(f"value was {ret}")
             return ret
         return getter
 
@@ -136,10 +144,15 @@ class LazyClassMeta(Types.FlipsideType, globaltype=True):
         _attrname = "_{}".format(attrname)
 
         def setter(self, newval):
-            if not self.varspec[attrname].validate(newval):
+            iv_object = self.varspec[attrname]
+            if isinstance(newval, _ConfigParamLazyProxy):
+                newval = newval.get()
+            if not iv_object.validate(newval):
                 raise Exception("Parameter {} specified as a value with type {}, which is illegal according to the typing schema.".format(
                     attrname,type(newval)
                 ))
+            if iv_object.print_accesses:
+                print(f"Setting variable {attrname}... ", end='')
             # Typically, referencing nodes in the tree will return a Node object,
             # so something like UrlEncodedString(self["url"]) will work fine because
             # self["url"] returns a Node. On the other hand, UrlEncodedString(MyUrl())
@@ -163,15 +176,17 @@ class LazyClassMeta(Types.FlipsideType, globaltype=True):
                     if isinstance(newval, Types.get_global_type("Region")):
                         newval = Types.get_global_type("Xref")(newval)
             if isinstance(newval, Types.get_global_type("LazyClass")):
-                for va in self.varspec[attrname].value_affects:
+                for va in iv_object.value_affects:
                     self.dependencies[va][attrname] = newval
                     self.all_dependencies[attrname] = newval
             else:
-                for va in self.varspec[attrname].value_affects:
+                for va in iv_object.value_affects:
                     if attrname in self.dependencies[va]:
                         del self.dependencies[va][attrname]
                     if attrname in self.all_dependencies:
                         del self.all_dependencies[attrname]
+            if iv_object.print_accesses:
+                print(f"new value is {newval}")
             setattr(self, _attrname, newval)
 
         return setter
@@ -183,10 +198,13 @@ class LazyClassMeta(Types.FlipsideType, globaltype=True):
 
         for argname,arg in varspec.items():
             attrs[argname] = property(mcs.give_getter(argname), mcs.give_setter(argname))
-            # we need to manually assign the default values so that they
-            # can be accessed before their value is explicitly assigned.
-            if arg.has_default_value():
-                attrs["_"+argname] = arg.default
+
+            # commenting this out, because assigning values here makes these class variables
+            # instead of instance variables.
+            # # we need to manually assign the default values so that they
+            # # can be accessed before their value is explicitly assigned.
+            # if arg.has_default_value():
+            #     attrs["_"+argname] = arg.default
 
         for attrname in LAZY_METHODS:
             if attrname not in attrs:
@@ -246,6 +264,10 @@ class LazyClassMeta(Types.FlipsideType, globaltype=True):
         return do_now
 
 
+class _None:
+    pass
+
+
 class LazyClass(Types.Deepcopiable, metaclass=LazyClassMeta, globaltype=True):
 
     def __new__(cls,*args,**kwargs):
@@ -253,11 +275,11 @@ class LazyClass(Types.Deepcopiable, metaclass=LazyClassMeta, globaltype=True):
 
     def __init__(self, *args, **kwargs):
         # holds a lazily-computed concrete value
-        self._value = None
+        self._value = _None
         # holds a lazily-computed concrete value
-        self._length = None
+        self._length = _None
         # holds a lazily-matched concrete value
-        self._match = None
+        self._match = _None
 
         # affects logic of the lazy getters and setters as instantiated by LazyClassMeta
         self._matching_mode = False
@@ -289,6 +311,18 @@ class LazyClass(Types.Deepcopiable, metaclass=LazyClassMeta, globaltype=True):
 
         self._baseclass = None
 
+        for argname,arg in self.varspec.items():
+            # we need to manually assign the default values so that they
+            # can be accessed before their value is explicitly assigned.
+            if arg.has_default_value():
+                # # If we have a _ConfigParamLazyProxy object, we want the value of the
+                # # configuration variable to be evaluated at runtime here.
+                # if isinstance(arg.default, _ConfigParamLazyProxy):
+                #     setattr(self, "_"+argname, arg.default.get())
+                # else:
+                #     setattr(self, "_"+argname, arg.default)
+                setattr(self, argname, arg.default)
+
         handled = {argname:False for argname in self.argspec}
         for i,argname in enumerate(self.argspec):
             if i<len(args):
@@ -307,7 +341,11 @@ class LazyClass(Types.Deepcopiable, metaclass=LazyClassMeta, globaltype=True):
         for argname,param in self.argspec.items():
             if not handled[argname]:
                 if param.is_kwarg:
-                    setattr(self,argname,param.default)
+                    # if isinstance(arg.default, _ConfigParamLazyProxy):
+                    #     setattr(self, argname, param.default.get())
+                    # else:
+                    #     setattr(self, argname, param.default)
+                    setattr(self, argname, param.default)
                 else:
                     raise Exception("Argument {} does not have a default value, and was not assigned a value".format(argname))
 
@@ -320,7 +358,7 @@ class LazyClass(Types.Deepcopiable, metaclass=LazyClassMeta, globaltype=True):
 
     def _getvalue(self):
         if self._matching_mode or self._force_matching_mode:
-            if self._match is None:
+            if self._match is _None:
                 raise FutureReferenceException("Future references in matching mode not yet implemented.")
             return self._match
         if self.solidified["value"]:
@@ -364,21 +402,23 @@ class LazyClass(Types.Deepcopiable, metaclass=LazyClassMeta, globaltype=True):
 
     length = property(fget=_getlength)
 
-    def match(self,dataobj):
+    def match(self,dataobj,strict=True):
         self._matching_mode = True
-        matchresult = self.do_match(dataobj)
+        matchresult = self.do_match(dataobj, strict=strict)
         if matchresult is None:
             self._matching_mode = False
             return Match(dataobj)
         newvalue, matchlength = matchresult
         self._match = newvalue
         self._matching_mode = False
+        #if not strict:
+        self.solidified["value"] = False
         return Match(dataobj, matchlength)
 
     def _recursive_check_if_dependency_domain_is_matched(self,dependency_domain):
         deps = list(self.dependencies[dependency_domain].values())
         if not len(deps):
-            return self._match is not None
+            return self._match is not _None
 
 
     def __repr__(self):
@@ -388,7 +428,7 @@ class LazyClass(Types.Deepcopiable, metaclass=LazyClassMeta, globaltype=True):
         kwargstring = ",".join(["{}={}".format(key, value) for key, value in kwargs.items()])
         ret = "{}({})".format(self.__class__.__name__.rstrip("_"),
                               ",".join(list(filter(None, [argstring, kwargstring]))))
-        if self._value != None:
+        if self._value != _None:
             if hasattr(self._value, "__iter__"):
                 if len(self._value) > 10:
                     ret += " [{}...]".format(self._value[:8])
@@ -424,6 +464,10 @@ class LazyClass(Types.Deepcopiable, metaclass=LazyClassMeta, globaltype=True):
     def is_numeric(self):
         raise NotImplementedError()
 
+    @property
+    def endianness(self):
+        return self.endianness if hasattr(self, "_endianness") else None
+
     # This match() method is intended to be called when doing regex-style
     # matching based on the symbolic data represented by this LazyWrapper's
     # contents.
@@ -455,7 +499,7 @@ class LazyClass(Types.Deepcopiable, metaclass=LazyClassMeta, globaltype=True):
     # the data ingestion phase of matching needs to be separated from the data validation
     # phase. This exploration will be continued in the comments for the match() unit tests
     # in test_region.py.
-    def do_match(self,dataobj):
+    def do_match(self,dataobj, strict=True):
         raise NotImplementedError()
 
 # In Flipside, LazyClass instances are divided into two categories - DataClass
@@ -586,14 +630,6 @@ class Op(LazyWrapper, globaltype=True):
     # currently exist that take more than two operands.
     arg0 = Parameter(default=_UnusedParameter, value_affects=["length", "value"])
     arg1 = Parameter(default=_UnusedParameter, value_affects=["length", "value"])
-    arg2 = Parameter(default=_UnusedParameter, value_affects=["length", "value"])
-    arg3 = Parameter(default=_UnusedParameter, value_affects=["length", "value"])
-    arg4 = Parameter(default=_UnusedParameter, value_affects=["length", "value"])
-    arg5 = Parameter(default=_UnusedParameter, value_affects=["length", "value"])
-    arg6 = Parameter(default=_UnusedParameter, value_affects=["length", "value"])
-    arg7 = Parameter(default=_UnusedParameter, value_affects=["length", "value"])
-    arg8 = Parameter(default=_UnusedParameter, value_affects=["length", "value"])
-    arg9 = Parameter(default=_UnusedParameter, value_affects=["length", "value"])
 
     def __init__(self,*args,**kwargs):
         super().__init__(*args,**kwargs)
@@ -602,6 +638,18 @@ class Op(LazyWrapper, globaltype=True):
             if getattr(self,"_arg{}".format(i)) is Op._UnusedParameter:
                 break
             self.arg_ct += 1
+
+    @property
+    def endianness(self):
+        target_endianness = self._target.endianness if hasattr(self._target, "_endianness") else None
+        if target_endianness is None:
+            return None
+        if self.opname in LAZY_METHOD_SINGULAR_OPERATIONS:
+            return target_endianness
+        arg_endianness = self._arg0.endianness if hasattr(self._arg0, "endianness") else None
+        if arg_endianness != target_endianness:
+            raise Exception("Ambiguous endianness")
+        return target_endianness
 
     def args(self):
         return [getattr(self, "arg{}".format(i)) for i in range(self.arg_ct)]
@@ -640,7 +688,7 @@ class Op(LazyWrapper, globaltype=True):
             return targetlen * self.arg0
         # return targetlen
         #raise Exception("The output of the {} operation on a stringlike DataClass object is not stringlike, so its bitlength is ambiguous.".format(self.opname))
-        return None
+        return _None
 
     def is_numeric(self):
         # There is no operation that can be applied to a Python number (aside from
@@ -659,17 +707,26 @@ class Op(LazyWrapper, globaltype=True):
             return True
         return False
 
-    # The following are the cases to consider:
-    #    1. A match has already been evaluated for the Op's target
-    #       1. The operands are either not LazyClasses or they have been matched already
-    #          - Apply the Op to the matched value, creating a new, modified value to look for
-    #          - Stick this new, modified value into a new instance of the target's class
-    #          - Call the new instance's match() method
-    #       2. The operands are LazyClasses and they are forward-references
-    #    2. A match has not yet been evaluated for the Op's target
-    #
-    def do_match(self,dataobj):
-        pass
+    def do_match(self, dataobj, strict=True):
+        # The following are the cases to consider:
+        #    1. A match has already been evaluated for the Op's target
+        #       1. The operands are either not LazyClasses or they have been matched already
+        #          - Apply the Op to the matched value, creating a new, modified value to look for
+        #          - Stick this new, modified value into a new instance of the target's class
+        #          - Call the new instance's match() method
+        #       2. The operands are LazyClasses and they are forward-references
+        #    2. A match has not yet been evaluated for the Op's target
+        if self._target._match == _None:
+            raise Exception("Parsing not yet supported for Op objects with forward references as the target")
+        else:
+            params = [self._arg0] if self._arg0 is not self._UnusedParameter else []
+            for param in params:
+                if hasattr(param, "_match") and param._match != None:
+                    raise Exception("Parsing not yet supported for Op objects")
+                elif not isinstance(param, LazyClass):
+                    raise Exception("Parsing not yet supported for Op objects")
+                else:
+                    raise Exception("Parsing not yet supported for Op objects with forward references as parameters")
 
     def __repr__(self):
         target = self._target

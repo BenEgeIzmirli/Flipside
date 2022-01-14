@@ -4,6 +4,7 @@ from Flipside.Region import Region
 from Flipside.Traversable import *
 from random import randint
 from Flipside.Syntax import *
+from Flipside.Config import Config
 
 class TestRegion(TestCase):
 
@@ -15,6 +16,66 @@ class TestRegion(TestCase):
         reg = MyRegion()
         reg.generate()
         self.assertEqual(reg.dataobj.tobytes(),b'\x05hi world')
+
+    def test_endianness(self):
+        class MyRegion(Region):
+            def flip(self):
+                self["a"] = UInt(32,5,5)
+                self["b"] = UInt(32,6,6, endianness='little')
+        reg = MyRegion()
+        reg.generate()
+        self.assertEqual(reg.dataobj.tobytes(),b'\x00\x00\x00\x05\x06\x00\x00\x00')
+
+        class MyRegion(Region):
+            def flip(self):
+                self["a"] = UInt(32,5,5)
+                with Config(ENDIANNESS='little'):
+                    self["b"] = UInt(32,6,6)
+        reg = MyRegion()
+        reg.generate()
+        self.assertEqual(reg.dataobj.tobytes(),b'\x00\x00\x00\x05\x06\x00\x00\x00')
+
+    def test_matching(self):
+        class MyRegion(Region):
+            def flip(self):
+                self["a"] = UInt(32,5,5)
+                self["b"] = UInt(32,6,6, endianness='little')
+                self["c"] = Bytes(b'hello')
+        reg = MyRegion()
+        reg.generate()
+        self.assertEqual(reg.match(b'\x00\x00\x00\x05\x06\x00\x00\x00hello').length, 104)
+
+    def test_nonstrict_parsing(self):
+        class MyRegion(Region):
+            def flip(self):
+                self["a"] = UInt(32,5,5)
+                self["b"] = UInt(32,6,6, endianness='little')
+                self["c"] = Bytes(b'hello')
+        reg = MyRegion()
+        reg.generate()
+        parsed = reg.parse(b'\x00\x00\x00\x07\x08\x00\x00\x00world', strict=False)
+        self.assertIsNotNone(parsed)
+        self.assertEqual(reg["b"], 8)
+
+    def test_fuzzed_generation_after_parse(self):
+        class MyRegion(Region):
+            def flip(self):
+                self["a"] = UInt(32, 5, 5)
+                self["b"] = UInt(32, 6, 6, endianness='little')
+                self["c"] = Bytes(b'hello')
+
+        reg = MyRegion()
+        reg.generate()
+        parsed = reg.parse(b'\x00\x00\x00\x07\x08\x00\x00\x00world', strict=False)
+        self.assertIsNotNone(parsed)
+        reg.mangle_values()
+        self.assertEqual(reg["b"], 8)
+        with Config(INTEGER_STRICTNESS=-1.):
+            reg.generate()
+            parsed = reg.parse(b'\x00\x00\x00\x07\x08\x00\x00\x00world', strict=False)
+            self.assertIsNotNone(parsed)
+            reg.mangle_values()
+            self.assertNotEqual(reg["b"], 8)
 
     def test_region_arithmetic(self):
         class MyRegion(Region):

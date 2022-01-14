@@ -40,7 +40,7 @@ import numpy as np
 #    - Choose two arbitrary constants S_ref and M_ref:
 #       - S_ref represents the "reference value" of the strictness where
 #         setting S=S_ref will always result in the same probability distribution
-#         for number of suggested modifications, for large N.
+#         for the number of suggested modifications, for large N.
 #       - M_ref represents the "reference number" of suggested modifications,
 #         where setting S=S_ref will on average suggest M_ref modifications to
 #         be made for large N.

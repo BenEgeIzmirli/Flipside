@@ -1,10 +1,13 @@
 from Flipside.LazyClass import *
 from Flipside.Exceptions import EmptyNodeError
 from random import betavariate
-#from Flipside.Config import Config
+import numpy as np
+import struct
+from Flipside.Config import Config
 from Flipside.UnicodeSubstitutions import *
 from Flipside.Stats import *
 from Flipside.Syntax import *
+
 
 # TODO: make Number documentation with visuals for strict, lean, etc (also tests)
 class Number(DataClass, baseclass=True):
@@ -24,13 +27,18 @@ class Number(DataClass, baseclass=True):
         value_affects=["value"],
         typing=[int,type(None),MAXVALtype,MINVALtype]
     )
+    endianness = ConfigParameter(
+        default=Config.get("ENDIANNESS"),
+        value_affects=["value"],
+        typing=[str]
+    )
     NUMBER_LEAN = ConfigParameter(
-        default=0.,
+        default=Config.get("NUMBER_LEAN"),
         value_affects=["value"],
         typing=[int,float]
     )
     NUMBER_EXTREMOPHILIA = ConfigParameter(
-        default=1.,
+        default=Config.get("NUMBER_EXTREMOPHILIA"),
         value_affects=["value"],
         typing=[int,float]
     )
@@ -42,7 +50,7 @@ class Number(DataClass, baseclass=True):
         return True
 
     def _beta_coefficients(self):
-        a = b = 1. - np.arctan(self.NUMBER_EXTREMOPHILIA) / (np.pi / 2)
+        a = b = 1. - np.arctan(self.NUMBER_EXTREMOPHILIA * (np.pi / 2)) / (np.pi / 2)
         if self.NUMBER_LEAN > 0:
             a += abs(self.NUMBER_LEAN)
         else:
@@ -82,10 +90,19 @@ class Number(DataClass, baseclass=True):
 
 class IntegerAbstract(Number, baseclass=True):
 
-    INTEGER_STRICTNESS = StrictnessConfigParameter()
+    INTEGER_STRICTNESS = StrictnessConfigParameter(Config.get("INTEGER_STRICTNESS"))
 
     def _randint(self, lower, upper):
-        return self._basetype(betavariate(*self._beta_coefficients()) * (upper - lower + 1)) + lower
+        # random.betavariate returns a float value between 0 and 1.
+
+        # If self._basetype is int-based, we want to scale this to a value between
+        # lower-0.5 and upper+0.5, and round to the nearest int.
+        if issubclass(self._basetype, int):
+            return self._basetype(np.round(betavariate(*self._beta_coefficients()) * (upper - lower + 1) + lower - 0.5))
+
+        # Otherwise, we have a float-type value, so we can scale the random.betavariate
+        # output directly between lower and upper.
+        return self._basetype(betavariate(*self._beta_coefficients()) * (upper - lower) + lower)
 
     def new_value(self):
         self.validate()
@@ -94,6 +111,8 @@ class IntegerAbstract(Number, baseclass=True):
         upper = self.upper
         strict = self.INTEGER_STRICTNESS
         if strict == 1.0:
+            if lower == upper:
+                return lower
             return self._randint(lower,upper)
         percent_in_bounds = (upper-lower+1)/(2**bitnum)
         if percent_in_bounds == 1.0:
@@ -112,13 +131,17 @@ class IntegerAbstract(Number, baseclass=True):
             return self._randint(upper+1,2**bitnum-1)
         return self._randint(lower,upper)
 
-    def do_match(self, dataobj):
+    def do_match(self, dataobj, strict=True):
         # TODO: this call to validate() may introduce unnecessary overhead.
         self.validate()
-        if dataobj.length() < self.bitnum:
+        if dataobj.bitlength() < self.bitnum:
             return None
-        match_int = int(dataobj[:self.bitnum].to01(),2)
-        if match_int >= self.lower and match_int <= self.upper:
+        match_int = int.from_bytes(dataobj[:self.bitnum].tobytes(), byteorder=self.endianness)
+        if strict:
+            if match_int >= self.lower and match_int <= self.upper:
+                return (match_int,self.bitnum)
+        else:
+            self.lower = self.upper = match_int
             return (match_int,self.bitnum)
         return None
 
@@ -191,7 +214,7 @@ class Bytes(DataClass, baseclass=True, evaluate=True):
     b = Parameter(
         typing=[bytes,bytearray]
     )
-    BYTES_STRICTNESS = StrictnessConfigParameter()
+    BYTES_STRICTNESS = StrictnessConfigParameter(Config.get("BYTES_STRICTNESS"))
     BYTES_OPERATIONS = MangleControllerConfigParameter(
         default = {
             "modify_randomly" : 1.0
@@ -200,13 +223,17 @@ class Bytes(DataClass, baseclass=True, evaluate=True):
 
     mangled_bytearray = InstanceVariable(typing=[bytearray])
 
-    def do_match(self,dataobj):
-        if dataobj.length()//8 < len(self.b):
+    def do_match(self,dataobj, strict=True):
+        if dataobj.bitlength()//8 < len(self.b):
             return None
         match = dataobj[:len(self.b)*8]
         match_bytes = match.tobytes()
-        if match_bytes == bytes(self.b):
-            return (match_bytes,match.length())
+        if strict:
+            if match_bytes == bytes(self.b):
+                return (match_bytes,match.bitlength())
+        else:
+            self.b = match_bytes
+            return (match_bytes, match.bitlength())
         return None
 
     def bitlength(self):
@@ -239,16 +266,16 @@ class String(Bytes, inherit_parameters=False, evaluate=True):
 
     mangled_string = InstanceVariable(typing=[str])
 
-    STRING_STRICTNESS = StrictnessConfigParameter()
+    STRING_STRICTNESS = StrictnessConfigParameter(Config.get("STRING_STRICTNESS"))
 
     STRING_INPUT_ENCODING = ConfigParameter(
-        default="ascii",
+        default=Config.get("STRING_INPUT_ENCODING"),
         typing=[str]
         # todo: add a validation callback for all acceptable input encodings
     )
 
     STRING_OUTPUT_ENCODING = ConfigParameter(
-        default="utf-8",
+        default=Config.get("STRING_OUTPUT_ENCODING"),
         typing=[str]
         # todo: add a validation callback for all acceptable input encodings
     )
@@ -375,7 +402,7 @@ class String(Bytes, inherit_parameters=False, evaluate=True):
 
 class _EscapedString(String):
 
-    ESCAPEDSTRING_STRICTNESS = StrictnessConfigParameter()
+    ESCAPEDSTRING_STRICTNESS = StrictnessConfigParameter(Config.get("ESCAPEDSTRING_STRICTNESS"))
 
     _ESCAPE_CONTROLLER = MangleControllerConfigParameter(default={"escape_characters":1.0})
 
@@ -459,7 +486,7 @@ class JsonEncodedString(_EscapedString, evaluate=True):
             return self.escaped_chars[char]
         return "\\{}".format(char)
 
-    def do_match(self,dataobj):
+    def do_match(self,dataobj, strict=True):
         datastr = dataobj.tobytes().decode(self.STRING_INPUT_ENCODING)
         i = 0
         while i < len(datastr):
@@ -488,7 +515,7 @@ class UrlEncodedString(_EscapedString, evaluate=True):
     unreserved = nums | uppers | lowers | {'-','.','_','~'}
 
     URLENCODING_CHARACTER_SET = ConfigParameter(
-        default = "utf-8",
+        default = Config.get("URLENCODING_CHARACTER_SET"),
         typing = [str]
         # todo: incorporate validity callback that ensures that the specified encoding is valid
     )
@@ -501,7 +528,7 @@ class UrlEncodedString(_EscapedString, evaluate=True):
         charhex = ["{:0>2}".format(hex(b)[2:]) for b in charbytes]
         return "".join(["%{}".format(ch) for ch in charhex])
 
-    def do_match(self,dataobj):
+    def do_match(self,dataobj, strict=True):
         datastr = dataobj.tobytes().decode(self.STRING_INPUT_ENCODING)
         i = 0
         while i < len(datastr):
@@ -525,91 +552,153 @@ class UrlEncodedString(_EscapedString, evaluate=True):
         retlen = len(datastr[:i].encode(self.STRING_INPUT_ENCODING))
         return (dataobj[:len(retlen)],len(retlen))
 
+#
+# class _RandomString(String, inherit_parameters=False):
+#     charset = NotImplemented
+#
+#     num_chars = Parameter(
+#         typing=[int,STARtype,PLUStype,QMARKtype]
+#     )
+#
+#     RANDOMSTRING_LENGTH_STRICTNESS = StrictnessConfigParameter(Config.get("RANDOMSTRING_LENGTH_STRICTNESS"))
+#
+#     RANDOMSTRING_MAXLENGTH_MULTIPLIER = ConfigParameter(
+#         default = 2,
+#         typing = [int,float],
+#         validation_callback = lambda multiplier: multiplier >= 1
+#     )
+#
+#     _RANDOMSTRING_CONTROLLER = MangleControllerConfigParameter(default={"mangle_length":1.0})
+#
+#
+#     def bitlength(self):
+#         # todo: make this relative to the input and output encoding values
+#         return self.num_chars * 8
+#
+#     def do_match(self,dataobj, strict=True):
+#         # todo: make this relative to the input and output encoding values
+#         if dataobj.bitlength()//8 < self.num_chars:
+#             return None
+#         for i in range(self.length//8):
+#             if chr(int(dataobj.get_byte(i),2)) not in self.charset:
+#                 break
+#         else:
+#             bitlength = self.num_chars*8
+#             return (dataobj[:bitlength].tobytes(),bitlength)
+#         return None
+#
+#     def _give_n_random_chars(self, n):
+#         chars = np.array(list(self.charset.keys()))
+#         weights = np.array(list(self.charset.values()))
+#         weights /= sum(weights)
+#         return ''.join([c for c in np.random.choice(chars,n,p=weights)])
+#
+#     def typecast_to_super(self):
+#         self.s = self.randomstr
+#
+#     def new_value(self):
+#         self.randomstr = self._give_n_random_chars(self.num_chars)
+#         return self.randomstr.encode(self.STRING_OUTPUT_ENCODING)
+#
+#     @MangleHandler("_RANDOMSTRING_CONTROLLER")
+#     def mangle_length(self):
+#         if np.random.randint(0,2): # shrink the random string potentially down to 0 length
+#             remove_indices = ModificationIndices(
+#                 self.num_chars,
+#                 self.RANDOMSTRING_LENGTH_STRICTNESS
+#             )
+#             s = {i:self.randomstr[i] for i in range(len(self.randomstr))}
+#             for i in remove_indices:
+#                 del s[i]
+#             self.randomstr = "".join([s[k] for k in sorted(s.keys())])
+#             return self.randomstr.encode(self.STRING_OUTPUT_ENCODING)
+#         else: # grow the random string potentially up to RANDOMSTRING_MAXLENGTH_MULTIPLIER*num_chars length
+#             grow_amount = ModificationCount(
+#                 (self.RANDOMSTRING_MAXLENGTH_MULTIPLIER-1)*self.num_chars,
+#                 self.RANDOMSTRING_LENGTH_STRICTNESS
+#             )
+#             self.randomstr = self.randomstr + self._give_n_random_chars(grow_amount)
+#             return self.randomstr.encode(self.STRING_OUTPUT_ENCODING)
 
-class _RandomString(String, inherit_parameters=False):
-    charset = NotImplemented
+class _RandomBytes(Bytes, inherit_parameters=False):
 
-    num_chars = Parameter(
+    num_bytes = Parameter(
         typing=[int,STARtype,PLUStype,QMARKtype]
     )
 
-    RANDOMSTRING_LENGTH_STRICTNESS = StrictnessConfigParameter()
+    RANDOMBYTES_LENGTH_STRICTNESS = StrictnessConfigParameter(Config.get("RANDOMBYTES_LENGTH_STRICTNESS"))
 
-    RANDOMSTRING_MAXLENGTH_MULTIPLIER = ConfigParameter(
+    RANDOMBYTES_MAXLENGTH_MULTIPLIER = ConfigParameter(
         default = 2,
         typing = [int,float],
         validation_callback = lambda multiplier: multiplier >= 1
     )
 
-    _RANDOMSTRING_CONTROLLER = MangleControllerConfigParameter(default={"mangle_length":1.0})
-
+    _RANDOMBYTES_CONTROLLER = MangleControllerConfigParameter(default={"mangle_length":1.0})
 
     def bitlength(self):
-        # todo: make this relative to the input and output encoding values
-        return self.num_chars * 8
+        return self.num_bytes * 8
 
-    def do_match(self,dataobj):
-        # todo: make this relative to the input and output encoding values
-        if dataobj.length()//8 < self.num_chars:
+    def do_match(self,dataobj, strict=True):
+        if dataobj.bitlength()//8 < self.num_bytes:
             return None
-        for i in range(self.length//8):
-            if chr(int(dataobj.get_byte(i),2)) not in self.charset:
-                break
-        else:
-            bitlength = self.num_chars*8
-            return (dataobj[:bitlength].tobytes(),bitlength)
-        return None
+        bitlength = self.bitlength()
+        return (dataobj[:bitlength].tobytes(),bitlength)
 
-    def _give_n_random_chars(self, n):
-        chars = np.array(list(self.charset.keys()))
-        weights = np.array(list(self.charset.values()))
-        weights /= sum(weights)
-        return ''.join([c for c in np.random.choice(chars,n,p=weights)])
+    def _give_n_random_bytes(self, n):
+        bts = np.array(list(range(256)))
+        weights = np.array([1.]*256)/256.
+        ret = b''.join([bytes([c]) for c in np.random.choice(bts,n,p=weights)])
+        return ret
 
     def typecast_to_super(self):
-        self.s = self.randomstr
+        self.b = self.randombts
 
     def new_value(self):
-        self.randomstr = self._give_n_random_chars(self.num_chars)
-        return self.randomstr.encode(self.STRING_OUTPUT_ENCODING)
+        out = self._give_n_random_bytes(self.num_bytes)
+        self.randombts = out
+        return out
 
-    @MangleHandler("_RANDOMSTRING_CONTROLLER")
+    @MangleHandler("_RANDOMBYTES_CONTROLLER")
     def mangle_length(self):
-        if np.random.randint(0,2): # shrink the random string potentially down to 0 length
+        if np.random.randint(0,2): # shrink the random byte array potentially down to 0 length
             remove_indices = ModificationIndices(
-                self.num_chars,
-                self.RANDOMSTRING_LENGTH_STRICTNESS
+                self.num_bytes,
+                self.RANDOMBYTES_LENGTH_STRICTNESS
             )
-            s = {i:self.randomstr[i] for i in range(len(self.randomstr))}
+            b = {i:self.randombts[i] for i in range(len(self.randombts))}
             for i in remove_indices:
-                del s[i]
-            self.randomstr = "".join([s[k] for k in sorted(s.keys())])
-            return self.randomstr.encode(self.STRING_OUTPUT_ENCODING)
-        else: # grow the random string potentially up to RANDOMSTRING_MAXLENGTH_MULTIPLIER*num_chars length
+                del b[i]
+            self.randomstr = b"".join([b[k] for k in sorted(b.keys())])
+            return self.randombts
+        else: # grow the random string potentially up to RANDOMBYTES_MAXLENGTH_MULTIPLIER*num_chars length
             grow_amount = ModificationCount(
-                (self.RANDOMSTRING_MAXLENGTH_MULTIPLIER-1)*self.num_chars,
-                self.RANDOMSTRING_LENGTH_STRICTNESS
+                (self.RANDOMBYTES_MAXLENGTH_MULTIPLIER-1)*self.num_BYTES,
+                self.RANDOMBYTES_LENGTH_STRICTNESS
             )
-            self.randomstr = self.randomstr + self._give_n_random_chars(grow_amount)
-            return self.randomstr.encode(self.STRING_OUTPUT_ENCODING)
+            self.randombts = self.randombts + self._give_n_random_bytes(grow_amount)
+            return self.randombts
 
-class RandomAscii(_RandomString, evaluate=True):
-    charset = {c:1. for c in bytes(list(range(1,128))).decode('ascii')}
+class RandomBytes(_RandomBytes, evaluate=True):
+    pass
 
-class RandomAsciiWhitespace(_RandomString, evaluate=True):
-    charset = {c:1. for c in bytes([0x20, 0x09, 0x0a, 0x0d]).decode('ascii')}
-
-class RandomPrintableAscii(_RandomString, evaluate=True):
-    charset = {c:1. for c in bytes([0x20,0x7d]).decode('ascii')}
-
-class RandomUrlChars(_RandomString, evaluate=True):
-    # From RFC 3986 section 2
-    gen_delims = {c:1. for c in ":/?#[]@"}
-    sub_delims = {c:1. for c in "!$&'()*+,;="}
-    nums = {c:3. for c in "0123456789"}
-    uppers = {c:3. for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"}
-    lowers = {c:3. for c in "abcdefghijklmnopqrstuvwxyz"}
-    charset = {**gen_delims,**sub_delims,**nums,**uppers,**lowers}
+# class RandomAscii(_RandomString, evaluate=True):
+#     charset = {c:1. for c in bytes(list(range(1,128))).decode('ascii')}
+#
+# class RandomAsciiWhitespace(_RandomString, evaluate=True):
+#     charset = {c:1. for c in bytes([0x20, 0x09, 0x0a, 0x0d]).decode('ascii')}
+#
+# class RandomPrintableAscii(_RandomString, evaluate=True):
+#     charset = {c:1. for c in bytes([0x20,0x7d]).decode('ascii')}
+#
+# class RandomUrlChars(_RandomString, evaluate=True):
+#     # From RFC 3986 section 2
+#     gen_delims = {c:1. for c in ":/?#[]@"}
+#     sub_delims = {c:1. for c in "!$&'()*+,;="}
+#     nums = {c:3. for c in "0123456789"}
+#     uppers = {c:3. for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"}
+#     lowers = {c:3. for c in "abcdefghijklmnopqrstuvwxyz"}
+#     charset = {**gen_delims,**sub_delims,**nums,**uppers,**lowers}
 
 class Empty(DataClass, baseclass=True):
     def new_value(self):

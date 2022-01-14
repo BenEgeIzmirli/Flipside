@@ -5,6 +5,7 @@ from Flipside.DataClasses import UInt,Bytes
 from Flipside.MagicMethods import IOPS_TO_OPS
 from Flipside.Stats import *
 import Flipside.Types as Types
+from Flipside.Config import Config
 import logging
 import random
 
@@ -63,13 +64,13 @@ class Node(LazyWrapper, metaclass=NodeMeta, globaltype=True):
     def solidify(self):
         return self.parent_region._getdataobj(self.parent_traversable)
 
-    def do_match(self,dataobj):
+    def do_match(self,dataobj,strict=True):
         if self.parent_traversable.is_leaf() or self.expired:
-            ret = self._data.match(dataobj)
+            ret = self._data.match(dataobj,strict=strict)
             return (self._data._match,ret.length)
         length = 0
         for child in self.parent_traversable.traverse(True):
-            childmatch = child.data.match(dataobj[length:])
+            childmatch = child.data.match(dataobj[length:], strict=strict)
             if childmatch.length is None:
                 return None
             length += childmatch.length
@@ -352,10 +353,10 @@ class Region(Types.FlipsideObject, globaltype=True):
             self.tree = self.traversable_class()
         self.base = self.tree
 
-    def do_flip(self,mangle=False):
+    def do_flip(self,mangle_structure=False):
         self.flip(*self.flip_args,**self.flip_kwargs)
-        if mangle:
-            self.mangle()
+        if mangle_structure:
+            self.mangle_structure()
 
     def generate(self):
         self.do_flip(True)
@@ -366,28 +367,28 @@ class Region(Types.FlipsideObject, globaltype=True):
     def flip(self,*args,**kwargs):
         raise NotImplementedError()
 
-    def match(self,bytesobj,node=None):
+    def match(self,bytesobj,node=None, strict=True):
         d = Data()
         d.add(bytesobj)
 
         # enable forced matching mode on all Node objects in this tree
         for child in self.tree.traverse(True):
-            node = child.data
-            node._force_matching_mode = True
+            childnode = child.data
+            childnode._force_matching_mode = True
 
         if node is None:
             node = self["/"]
-        ret = node.match(d)
+        ret = node.match(d, strict=strict)
 
         # disable forced matching mode on all Node objects in this tree
         for child in self.tree.traverse(True):
-            node = child.data
-            node._force_matching_mode = False
+            childnode = child.data
+            childnode._force_matching_mode = False
 
         return ret
 
-    def parse(self,bytesobj):
-        matchresult = self.match(bytesobj)
+    def parse(self,bytesobj,strict=True):
+        matchresult = self.match(bytesobj, strict=strict)
         if matchresult.length is None:
             # todo: replace with ParseFailedException
             return None
@@ -402,8 +403,16 @@ class Region(Types.FlipsideObject, globaltype=True):
         kwargs = ",".join([argname+"="+repr(kwarg) for argname,kwarg in self.flip_kwargs])
         return ret + "({})".format(",".join(list(filter(None,[args,kwargs]))))
 
+    def mangle_values(self):
+        for child in self.tree.traverse(True):
+            childnode = child.data
+            childnode._data.solidified["value"] = False
+            childnode._data._value = childnode._data._getvalue()
+
+
     # todo: move this to Node
-    def mangle(self):
+    # todo: the logic in the move_swap and move_randomly operations sometimes causes an infinite hang...
+    def mangle_structure(self):
         return
         all_nodes = self.tree.traverse(True,True)
         if not len(all_nodes):
@@ -416,11 +425,14 @@ class Region(Types.FlipsideObject, globaltype=True):
             else:
                 body_nodes.append(trav)
 
+        print(all_nodes)
+
         indices = ModificationIndices(len(all_nodes),Config.TREE_MANGLE_STRICTNESS)
         for index in indices:
             trav_index = index%len(all_nodes)
             trav = all_nodes[trav_index]
-            op = self.config.TREE_MANGLE_OPERATIONS
+            op = Choose(Config.TREE_MANGLE_OPERATIONS)
+
             if op == "move_swap":
                 logging.debug("move_swap")
                 if len(all_nodes) == 1:
@@ -469,33 +481,38 @@ class Region(Types.FlipsideObject, globaltype=True):
                     continue
                 trav_index = trav_parent.order.index(trav.token)
                 do_update = trav_index != len(trav_parent.order)-1
-                for i in range(UInt(4,lean=-1)):
-                    newtrav = trav.deepcopy()
-                    trav_parent[newtrav.token.tag + ":"] = newtrav
-                    if do_update:
-                        trav_parent.order.insert(trav_index,newtrav.token)
-                        del trav_parent.order[-1]
+                with Config(NUMBER_LEAN=1.):
+                    for i in range(UInt(4)):
+                        newtrav = trav.deepcopy()
+                        trav_parent[newtrav.token.tag + ":"] = newtrav
+                        if do_update:
+                            trav_parent.order.insert(trav_index,newtrav.token)
+                            del trav_parent.order[-1]
 
             elif op == "duplicate_randomly":
                 logging.debug("duplicate_randomly")
                 if trav.parent is None:
                     continue
-                for i in range(UInt(4,lean=-1)):
-                    newtrav = trav.deepcopy()
-                    new_parent = body_nodes[random.randint(0,len(body_nodes)-1)]
-                    new_index = random.randint(0,len(new_parent.order))
-                    new_parent[newtrav.token.tag + ":"] = newtrav
-                    if new_index != len(new_parent):
-                        new_parent.order.insert(new_index,new_parent.order[-1])
-                        del new_parent.order[-1]
+                with Config(NUMBER_LEAN=1.):
+                    for i in range(UInt(4)):
+                        newtrav = trav.deepcopy()
+                        new_parent = body_nodes[random.randint(0,len(body_nodes)-1)]
+                        new_index = random.randint(0,len(new_parent.order))
+                        new_parent[newtrav.token.tag + ":"] = newtrav
+                        if new_index != len(new_parent):
+                            new_parent.order.insert(new_index,new_parent.order[-1])
+                            del new_parent.order[-1]
+
             elif op == "remove_randomly":
                 logging.debug("remove_randomly")
                 if trav.parent is None:
                     continue
                 trav.parent.remove(trav)
                 del all_nodes[trav_index]
+
             else:
                 raise NotImplementedError("Operation {} not yet implemented.".format(op))
+
     # The dataobj descriptor solidifies the node and returns the Data object
     # that contains the bytes, as generated by the rest of the tree under this
     # node.

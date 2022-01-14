@@ -1,20 +1,48 @@
 from unittest import TestCase
 from Flipside.DataClasses import *
 from Flipside.Data import Data
+from Flipside.Region import *
+from Flipside.Config import Config
+from Flipside.LazyClass import _None
+import numpy
 
 class TestDataClasses(TestCase):
     def test_laziness(self):
         u = UInt(8)
-        self.assertIsNone(u._value)
+        self.assertEqual(u._value, _None)
         u.value
-        self.assertIsNotNone(u._value)
+        self.assertNotEqual(u._value, _None)
 
     def test_unary_magic_methods(self):
         # test unary operations
         a = UInt(8)
+        a2 = a + 4
         if abs(a) != a:
             self.fail("abs({}) != {}".format(abs(a).value,a.value))
 
+    def test_int_output_distributions(self):
+        uint_bitnum = 16
+        num_values = 8092
+        num_bins = 64
+        output_height = 16
+        output_height_maxstrlen = len(f"{output_height}")
+        with Config(INTEGER_STRICTNESS=-1.):
+            uint = UInt(uint_bitnum)
+            values = [uint.new_value() for i in range(num_values)]
+            hist, bin_edges = numpy.histogram(values, bins=num_bins)
+            scaled_hist = [int(hist_value) for hist_value in output_height*hist/max(hist)]
+            out = "\n"
+            for height in range(output_height, 0, -1):
+                out += f"{{:0{output_height_maxstrlen}d}} |".format(height)
+                for column_num in range(len(scaled_hist)):
+                    if scaled_hist[column_num] == height:
+                        out += "_"
+                    else:
+                        out += " "
+                out += "\n"
+            out += f"{'0'*output_height_maxstrlen} |" + "_"*len(scaled_hist) + "\n"
+            out += f"{' '*output_height_maxstrlen} 0" + " "*(len(scaled_hist)-1) + f"2**{uint_bitnum}" + "\n"
+            print(out)
 
     def test_binary_magic_methods(self):
         # test binary operations with non-DataClass second operand
@@ -114,7 +142,7 @@ class TestDataClasses(TestCase):
         self.assertIsNotNone(match)
         self.assertEqual(match.matched_dataobj.tobytes(),b"\x01\x02\x03\x04")
 
-        dc = RandomAscii(8)
+        dc = RandomBytes(8)
         do = Data()
         do.add(b"abcdABCDeE")
         match = dc.match(do)
@@ -123,7 +151,7 @@ class TestDataClasses(TestCase):
 
     # Check that a DataClasses with indeterminate lengths or values match successfully
     def test_match_indeterminate(self):
-        dc = RandomAscii(STAR)
+        dc = RandomBytes(STAR)
         do = Data()
         do.add(b"Here is an ASCII string.\x00")
         match = dc.match(do)
@@ -134,15 +162,15 @@ class TestDataClasses(TestCase):
         # UInt(8,1,0xff)*STAR
 
     def test_baseclass(self):
-        @BaseClass
-        class D1(DataClass):
+        #@BaseClass
+        class D1(DataClass, baseclass=True):
             def new_value(self):
                 return "D1"
         class D1_1(D1):
             def new_value(self):
                 return "D1_1"
-        @BaseClass
-        class D1_2(D1):
+        #@BaseClass
+        class D1_2(D1, baseclass=True):
             def new_value(self):
                 return "D1_2"
         class D1_2_1(D1_2):
@@ -151,8 +179,8 @@ class TestDataClasses(TestCase):
         class D1_2_2(D1_2):
             def new_value(self):
                 return "D1_2_2"
-        @BaseClass
-        class D2(DataClass):
+        #@BaseClass
+        class D2(DataClass, baseclass=True):
             def new_value(self):
                 return "D2"
 

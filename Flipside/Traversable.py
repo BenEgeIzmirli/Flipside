@@ -81,13 +81,14 @@ class NodeNotFoundException(Exception):
     pass
 
 class Traversable(defaultdict):
-    def __init__(self,parent=None):
+    def __init__(self,parent=None,display_name=None):
         self.order = []
         self.parent = parent
         self.token = Token() if parent == None else None
         self.phantom = True
         self.expired = False
         self.data = None
+        self.display_name = display_name
 
         def TraversableListFactory():
             return TraversableList(self)

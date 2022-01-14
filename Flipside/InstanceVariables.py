@@ -1,5 +1,6 @@
 import Flipside.Types as Types
 from Flipside.Exceptions import *
+from Flipside.Config import _ConfigParamLazyProxy
 from collections import OrderedDict
 
 class Varspec(OrderedDict, Types.Deepcopiable, globaltype=True):
@@ -32,11 +33,13 @@ class InstanceVariable(Types.FlipsideObject, globaltype=True):
                  default=_NoDefault,
                  value_affects=["length","value"],
                  typing=None,
-                 validation_callback=None):
+                 validation_callback=None,
+                 print_accesses=False):
         self.default = default
         self.value_affects = value_affects
         self.typing = typing
         self.validation_callback = validation_callback
+        self.print_accesses = print_accesses
 
         if typing and self.has_default_value():
             self.validate(default)
@@ -45,6 +48,9 @@ class InstanceVariable(Types.FlipsideObject, globaltype=True):
         return self.default is not _NoDefault
 
     def validate(self,obj):
+        # # If we have a _ConfigParamLazyProxy object, we resolve its value before the typecheck and validation callback
+        if isinstance(obj, _ConfigParamLazyProxy):
+            obj = obj.get()
         if self.typing:
             if not self.typecheck(obj):
                 raise TypingConflictException("The value with type {} conflicts with typing schema of {}".format(
