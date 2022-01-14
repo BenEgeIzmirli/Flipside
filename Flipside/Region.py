@@ -228,7 +228,7 @@ class Node(LazyWrapper, metaclass=NodeMeta, globaltype=True):
 
 # todo: investigate whether this subclassing is necessary.
 # By subclassing Bytes instead of LazyClass, we utilize Bytes as a
-# BaseClass, allowing Xref objects to masquerade as Bytes objects
+# base class, allowing Xref objects to masquerade as Bytes objects
 # and be added to Data objects.
 class Xref(Bytes, inherit_parameters=False, globaltype=True):
     region = Parameter()
@@ -396,6 +396,12 @@ class Region(Types.FlipsideObject, globaltype=True):
             return None
         self["/"]._transfer_match_result_recursive()
         return self["/"].value_tree()
+
+    def bitlength(self):
+        ret = 0
+        for child in self.tree.traverse(True):
+            ret += child.data.bitlength()
+        return ret
 
     def __repr__(self):
         ret = self.__class__.__name__

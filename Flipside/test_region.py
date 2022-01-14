@@ -77,6 +77,18 @@ class TestRegion(TestCase):
             reg.mangle_values()
             self.assertNotEqual(reg["b"], 8)
 
+    def test_bitlength(self):
+        class MyRegion(Region):
+            def flip(self):
+                self["a"] = UInt(32, 5, 5)
+                self["b"] = UInt(8, 6, 6, endianness='little')
+                self["c"] = Bytes(b'hello')
+                self["d"] = UInt(6, 5, 5)
+
+        reg = MyRegion()
+        reg.generate()
+        self.assertEqual(reg.bitlength(), 32+8+(8*5)+6)
+
     def test_region_arithmetic(self):
         class MyRegion(Region):
             def flip(self):
