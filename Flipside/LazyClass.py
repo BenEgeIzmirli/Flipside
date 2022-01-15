@@ -407,7 +407,8 @@ class LazyClass(Types.Deepcopiable, metaclass=LazyClassMeta, globaltype=True):
         matchresult = self.do_match(dataobj, strict=strict)
         if matchresult is None:
             self._matching_mode = False
-            return Match(dataobj)
+            ret = Match(dataobj)
+            return ret
         newvalue, matchlength = matchresult
         self._match = newvalue
         self._matching_mode = False
@@ -575,13 +576,16 @@ class DataClass(LazyClass, metaclass=DataClassMeta, globaltype=True, baseclass=T
 
     mangle_weights = NotImplemented
 
-    def mangle_once(self):
+    def mangle_once(self, super_type=None):
+        if super_type is None:
+            super_type = type(self)
+
         callbacks = OrderedDict()
 
         # by using __dict__ instead of __dir__, we only get the functions that are specified
         # in this specific class definition, instead of those that may be inherited from base
         # classes.
-        for attrname,attr in type(self).__dict__.items():
+        for attrname,attr in super_type.__dict__.items():
             if not callable(attr):
                 continue
             if not hasattr(attr,"mangle_handler"):
@@ -601,21 +605,20 @@ class DataClass(LazyClass, metaclass=DataClassMeta, globaltype=True, baseclass=T
     def _new_value(self):
         mro = self.__class__.__mro__
         ret = self.new_value()
-        mangle_result = self.mangle_once()
-        if mangle_result is not None:
-            ret = mangle_result
-        typecast_func = self.typecast_to_super
+        current_type = type(self)
 
-        for i,cls in enumerate(mro):
-            if i+1 >= len(mro):
-                break
-            if hasattr(mro[i+1],"do_evaluate") and mro[i+1].do_evaluate:
-                typecast_func()
-                sup = super(cls,self)
-                mangle_result = sup.mangle_once()
-                if mangle_result is not None:
-                    ret = mangle_result
-                typecast_func = sup.typecast_to_super
+        for i,cls in enumerate((type(self),*mro)):
+            if hasattr(cls,"do_evaluate") and cls.do_evaluate:
+                if issubclass(cls, DataClass):
+                    mangle_result = DataClass.mangle_once(self, cls)
+                    if mangle_result is not None:
+                        ret = mangle_result
+                if current_type is None:
+                    current_type = cls
+                if "typecast_to_super" in current_type.__dict__:
+                    typecast_func = current_type.__dict__["typecast_to_super"]
+                    typecast_func(self)
+                    current_type = None
 
         return ret
 

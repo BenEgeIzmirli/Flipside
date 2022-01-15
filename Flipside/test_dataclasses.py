@@ -88,14 +88,21 @@ class TestDataClasses(TestCase):
             if a<-128 or a>127:
                 self.fail("{} is an invalid value for an 8-bit signed integer".format(a.value))
 
-    def test_lazy_conditionals(self):
-        for i in range(20):
-            a = UInt(8)
-            b = If(a>128,String("greater"),String("less than"))
-            if a.value > 128:
-                self.assertEqual(b.value,b"greater")
-            else:
-                self.assertEqual(b.value,b"less than")
+    # def test_lazy_conditionals(self):
+    #     for i in range(20):
+    #         a = UInt(8)
+    #         b = If(a>128,String("greater"),String("less than"))
+    #         if a.value > 128:
+    #             self.assertEqual(b.value,b"greater")
+    #         else:
+    #             self.assertEqual(b.value,b"less than")
+
+    def test_typecast_fuzzing(self):
+        class My_Bytes(Bytes):
+            def typecast_to_super(self):
+                pass
+        with Config(BYTES_STRICTNESS=-1.):
+            self.assertNotEqual(My_Bytes(b'abcdefgh').value, b'abcdefgh')
 
     # not comprehensive, just spot check some DataClasses' .match methods for sanity
     def test_match_basic(self):
@@ -149,17 +156,17 @@ class TestDataClasses(TestCase):
         self.assertIsNotNone(match)
         self.assertEqual(match.matched_dataobj.tobytes(),b"abcdABCD")
 
-    # Check that a DataClasses with indeterminate lengths or values match successfully
-    def test_match_indeterminate(self):
-        dc = RandomBytes(STAR)
-        do = Data()
-        do.add(b"Here is an ASCII string.\x00")
-        match = dc.match(do)
-        self.assertIsNotNone(match)
-        self.assertIsNotNone(match.matched_dataobj)
-        self.assertEqual(match.matched_dataobj.tobytes(),b"\xff")
-
-        # UInt(8,1,0xff)*STAR
+    # # Check that a DataClasses with indeterminate lengths or values match successfully
+    # def test_match_indeterminate(self):
+    #     dc = RandomBytes(STAR)
+    #     do = Data()
+    #     do.add(b"Here is an ASCII string.\x00")
+    #     match = dc.match(do)
+    #     self.assertIsNotNone(match)
+    #     self.assertIsNotNone(match.matched_dataobj)
+    #     self.assertEqual(match.matched_dataobj.tobytes(),b"\xff")
+    #
+    #     # UInt(8,1,0xff)*STAR
 
     def test_baseclass(self):
         #@BaseClass

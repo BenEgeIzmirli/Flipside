@@ -1,4 +1,5 @@
 from Flipside.LazyClass import *
+from Flipside.LazyClass import _None
 from Flipside.Exceptions import EmptyNodeError
 from random import betavariate
 import numpy as np
@@ -109,6 +110,8 @@ class IntegerAbstract(Number, baseclass=True):
         bitnum = self.bitnum
         lower = self.lower
         upper = self.upper
+        if self._match is not _None:
+            lower = upper = self._match
         strict = self.INTEGER_STRICTNESS
         if strict == 1.0:
             if lower == upper:
@@ -137,11 +140,15 @@ class IntegerAbstract(Number, baseclass=True):
         if dataobj.bitlength() < self.bitnum:
             return None
         match_int = int.from_bytes(dataobj[:self.bitnum].tobytes(), byteorder=self.endianness)
+        lower = self.lower
+        upper = self.upper
+        if self._match is not _None:
+            lower = upper = self._match
         if strict:
             if match_int >= self.lower and match_int <= self.upper:
                 return (match_int,self.bitnum)
         else:
-            self.lower = self.upper = match_int
+            #self.lower = self.upper = match_int
             return (match_int,self.bitnum)
         return None
 

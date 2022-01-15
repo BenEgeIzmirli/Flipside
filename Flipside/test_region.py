@@ -40,7 +40,7 @@ class TestRegion(TestCase):
             def flip(self):
                 self["a"] = UInt(32,5,5)
                 self["b"] = UInt(32,6,6, endianness='little')
-                self["c"] = Bytes(b'hello')
+                self["c"] = RandomBytes(5)
         reg = MyRegion()
         reg.generate()
         self.assertEqual(reg.match(b'\x00\x00\x00\x05\x06\x00\x00\x00hello').length, 104)
@@ -50,12 +50,13 @@ class TestRegion(TestCase):
             def flip(self):
                 self["a"] = UInt(32,5,5)
                 self["b"] = UInt(32,6,6, endianness='little')
-                self["c"] = Bytes(b'hello')
+                self["c"] = RandomBytes(5)
         reg = MyRegion()
         reg.generate()
         parsed = reg.parse(b'\x00\x00\x00\x07\x08\x00\x00\x00world', strict=False)
         self.assertIsNotNone(parsed)
         self.assertEqual(reg["b"], 8)
+        self.assertEqual(reg["c"], b'world')
 
     def test_fuzzed_generation_after_parse(self):
         class MyRegion(Region):
@@ -76,6 +77,18 @@ class TestRegion(TestCase):
             self.assertIsNotNone(parsed)
             reg.mangle_values()
             self.assertNotEqual(reg["b"], 8)
+
+    def test_parse_after_strict_generation(self):
+        class MyRegion(Region):
+            def flip(self):
+                self["a"] = UInt(32, 5, 5)
+                self["b"] = UInt(32, 6, 6, endianness='little')
+                self["c"] = Bytes(b'hello')
+
+        reg = MyRegion()
+        for i in range(100):
+            reg.generate()
+            self.assertIsNotNone(reg.parse(reg.dataobj.tobytes()))
 
     def test_bitlength(self):
         class MyRegion(Region):
