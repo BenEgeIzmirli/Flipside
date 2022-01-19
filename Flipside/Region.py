@@ -6,6 +6,7 @@ from Flipside.MagicMethods import IOPS_TO_OPS
 from Flipside.Stats import *
 import Flipside.Types as Types
 from Flipside.Config import Config, DefaultConfig
+import numpy as np
 import logging
 import random
 
@@ -402,8 +403,8 @@ class Region(Types.FlipsideObject, globaltype=True):
         #             HONE_IN_SUCCESS_PERCENTAGE_DELTA=(1-IDEAL_PARSE_SUCCESS_PERCENTAGE)/sqrt(HONING_PRECISION_DIVISOR),
         #             PARAM_VALUE_DELTA=0.1/HONING_PRECISION_DIVISOR,
         #             and previous_strictness_value_was=None
-        #      B. generate and then parse NUM_ITERATIONS_PER_ROUND times, and count the number
-        #             of parsing successes as a percentage called parse_success_percentage
+        #      B. initialize S=0, then generate and then parse NUM_ITERATIONS_PER_ROUND times, and count
+        #             the number of parsing successes as a percentage called parse_success_percentage
         #      C. if parse_success_percentage > IDEAL_PARSE_SUCCESS_PERCENTAGE+HONE_IN_SUCCESS_PERCENTAGE:
         #        a. if previous_strictness_value_was=="low", set previous_strictness_value_was=None,
         #               increment I, and continue to the next iteration of the loop
@@ -416,20 +417,83 @@ class Region(Types.FlipsideObject, globaltype=True):
         #             increase S by PARAM_VALUE_DELTA, and continue to the next iteration of the loop
         #      E. else, S is in the "sweet spot", so increment I, and continue to the next iteration of the loop
 
+        print("\nEvaluating optimal strictness parameter configuration through bisection...\n")
         strictness_params = {attrname:getattr(DefaultConfig,attrname) for attrname in dir(DefaultConfig) if "_STRICTNESS" in attrname}
         utilized_strictness_params = strictness_params.copy()
-        for param_name, param_value in strictness_params.items():
+        for param_name, param_default_value in strictness_params.items():
+            print(f"Evaluating {param_name} for utilization...")
             with Config(**{param_name:-1}):
                 self.generate()
-            param_is_utilized = False
-            for I in range(starting_num_iterations_per_round):
-                self.mangle_values()
-                if self.parse(self.dataobj.tobytes(), strict=True) is None:
-                    param_is_utilized = True
-                    break
-            if not param_is_utilized:
-                del utilized_strictness_params[param_name]
-        print("utilized strictness params:", list(utilized_strictness_params.keys()))
+                param_is_utilized = False
+                for I in range(starting_num_iterations_per_round):
+                    self.mangle_values()
+                    if self.parse(self.dataobj.tobytes(), strict=strict) is None:
+                        param_is_utilized = True
+                        break
+                if not param_is_utilized:
+                    del utilized_strictness_params[param_name]
+        print(f"\nUtilized strictness parameters: {list(utilized_strictness_params.keys())}\n")
+
+        previous_strictness_value_was = None
+        final_strictness_values = utilized_strictness_params.copy()
+        IDEAL_PARSE_SUCCESS_PERCENTAGE = 0.5 ** (1 / len(utilized_strictness_params))
+        for param_name, param_default_value in utilized_strictness_params.items():
+            S = 0.
+            I = 0
+            previous_strictness_value_was=None
+            import time
+            # todo: replace this with Euler or Newton intercept finding algorithm?
+            while I<num_iterations:
+                HONING_PRECISION_DIVISOR=10**I
+                NUM_ITERATIONS_PER_ROUND=100*HONING_PRECISION_DIVISOR
+                HONE_IN_SUCCESS_PERCENTAGE_DELTA=(1-IDEAL_PARSE_SUCCESS_PERCENTAGE)/np.sqrt(HONING_PRECISION_DIVISOR)
+                PARAM_VALUE_DELTA=0.1/HONING_PRECISION_DIVISOR
+
+                parse_success = []
+                start_time = time.time()
+                with Config(**{param_name:S}):
+                    self.generate()
+                    for i in range(NUM_ITERATIONS_PER_ROUND):
+                        self.mangle_values()
+                        parse_success.append(self.parse(self.dataobj.tobytes(), strict=strict) is not None)
+                operation_seconds = "{:07.3f}".format(time.time() - start_time)
+                parse_success_percentage = len(list(filter(None, parse_success))) / len(parse_success)
+                print((f"Optimizing... {param_name}={{:0{num_iterations+2}.{num_iterations}f}}, " +\
+                       f"parse_success_percentage={{:0{num_iterations+2}.{num_iterations}f}}, "+\
+                       f"goal_percentage={{:0{num_iterations+2}.{num_iterations}f}}, " +\
+                       f"previous_strictness_value_was={previous_strictness_value_was}, " +\
+                       f"seconds_spent={operation_seconds}, " +\
+                       f"num_iterations={NUM_ITERATIONS_PER_ROUND}").format(
+                    S, parse_success_percentage, IDEAL_PARSE_SUCCESS_PERCENTAGE
+                ))
+
+                if parse_success_percentage > IDEAL_PARSE_SUCCESS_PERCENTAGE + HONE_IN_SUCCESS_PERCENTAGE_DELTA:
+                    if previous_strictness_value_was == "low":
+                        previous_strictness_value_was = None
+                        I += 1
+                        continue
+                    previous_strictness_value_was = "high"
+                    S -= PARAM_VALUE_DELTA
+                    continue
+                elif parse_success_percentage < IDEAL_PARSE_SUCCESS_PERCENTAGE - HONE_IN_SUCCESS_PERCENTAGE_DELTA:
+                    if previous_strictness_value_was == "high":
+                        previous_strictness_value_was = None
+                        I += 1
+                        continue
+                    previous_strictness_value_was = "low"
+                    S += PARAM_VALUE_DELTA
+                    continue
+                else:
+                    previous_strictness_value_was = None
+                    I += 1
+                    continue
+            final_strictness_values[param_name] = S
+            print(f"Optimal {param_name}: {S}")
+        print(f"\nConfig({','.join(['{}={}'.format(k,v) for k,v in final_strictness_values.items()])})\n")
+
+
+        print(final_strictness_values)
+
 
     def match(self,bytesobj,node=None, strict=True):
         d = Data()
@@ -472,14 +536,16 @@ class Region(Types.FlipsideObject, globaltype=True):
     def __repr__(self):
         ret = self.__class__.__name__
         args = ",".join([repr(arg) for arg in self.flip_args])
-        kwargs = ",".join([argname+"="+repr(kwarg) for argname,kwarg in self.flip_kwargs])
+        kwargs = ",".join([argname+"="+repr(kwarg) for argname,kwarg in self.flip_kwargs.items()])
         return ret + "({})".format(",".join(list(filter(None,[args,kwargs]))))
 
     def mangle_values(self):
         for child in self.tree.traverse(True):
             childnode = child.data
-            childnode._data.solidified["value"] = False
-            childnode._data._value = childnode._data._getvalue()
+            childobj = childnode._data
+            childobj.solidified["value"] = False
+            #childnode._data._value = childnode._data._getvalue()
+            childobj._getvalue(ignore_match=True)
 
 
     # todo: move this to Node

@@ -105,8 +105,10 @@ class LazyClassMeta(Types.FlipsideType, globaltype=True):
             if isinstance(ret, _ConfigParamLazyProxy):
                 ret = ret.get()
             iv_object = self.varspec[attrname]
-            if iv_object.print_accesses:
+            if iv_object.print_accesses and not iv_object._print_accesses_lock:
+                iv_object._print_accesses_lock = True
                 print(f"Getting value of variable {attrname} for object {self}... ", end='')
+                iv_object._print_accesses_lock = False
             if isinstance(ret, Types.get_global_type("LazyClass")):
                 # if self._matching_mode:
                 #     # at this point, ret is guaranteed to be a LazyClass, and since we are in matching mode,
@@ -134,8 +136,10 @@ class LazyClassMeta(Types.FlipsideType, globaltype=True):
                 raise Exception("Variable {} resolved to a value with type {}, which is illegal according to the typing schema.".format(
                     attrname,type(ret)
                 ))
-            if iv_object.print_accesses:
+            if iv_object.print_accesses and not iv_object._print_accesses_lock:
+                iv_object._print_accesses_lock = True
                 print(f"value was {ret}")
+                iv_object._print_accesses_lock = False
             return ret
         return getter
 
@@ -151,8 +155,10 @@ class LazyClassMeta(Types.FlipsideType, globaltype=True):
                 raise Exception("Parameter {} specified as a value with type {}, which is illegal according to the typing schema.".format(
                     attrname,type(newval)
                 ))
-            if iv_object.print_accesses:
+            if iv_object.print_accesses and not iv_object._print_accesses_lock:
+                iv_object._print_accesses_lock = True
                 print(f"Setting variable {attrname}... ", end='')
+                iv_object._print_accesses_lock = False
             # Typically, referencing nodes in the tree will return a Node object,
             # so something like UrlEncodedString(self["url"]) will work fine because
             # self["url"] returns a Node. On the other hand, UrlEncodedString(MyUrl())
@@ -185,8 +191,10 @@ class LazyClassMeta(Types.FlipsideType, globaltype=True):
                         del self.dependencies[va][attrname]
                     if attrname in self.all_dependencies:
                         del self.all_dependencies[attrname]
-            if iv_object.print_accesses:
+            if iv_object.print_accesses and not iv_object._print_accesses_lock:
+                iv_object._print_accesses_lock = True
                 print(f"new value is {newval}")
+                iv_object._print_accesses_lock = False
             setattr(self, _attrname, newval)
 
         return setter
@@ -356,11 +364,12 @@ class LazyClass(Types.Deepcopiable, metaclass=LazyClassMeta, globaltype=True):
         kwargs = {name:(v.deepcopy() if isinstance(v, Types.get_global_type("Deepcopiable")) else v) for name, v in kwargs}
         return self.__class__(*args,**kwargs)
 
-    def _getvalue(self):
-        if self._matching_mode or self._force_matching_mode:
-            if self._match is _None:
-                raise FutureReferenceException("Future references in matching mode not yet implemented.")
-            return self._match
+    def _getvalue(self, ignore_match=False):
+        if not ignore_match:
+            if self._matching_mode or self._force_matching_mode:
+                if self._match is _None:
+                    raise FutureReferenceException("Future references in matching mode not yet implemented.")
+                return self._match
         if self.solidified["value"]:
             return self._value
         if self.being_solidified["value"]:
@@ -368,7 +377,7 @@ class LazyClass(Types.Deepcopiable, metaclass=LazyClassMeta, globaltype=True):
         self.being_solidified["value"] = True
         raise_cyclical = None
         try:
-            self._value = self._new_value()
+            self._value = self._new_value(ignore_match=True)
         except CyclicalDependencyError as e:
             raise_cyclical = str(e)
         if raise_cyclical:
@@ -380,7 +389,7 @@ class LazyClass(Types.Deepcopiable, metaclass=LazyClassMeta, globaltype=True):
     value = property(fget=_getvalue)
 
     # This is to assist with the DataClass percolate-up-through-baseclasses functionality.
-    def _new_value(self):
+    def _new_value(self, ignore_match=False):
         return self.new_value()
 
     def _getlength(self):
@@ -432,7 +441,7 @@ class LazyClass(Types.Deepcopiable, metaclass=LazyClassMeta, globaltype=True):
         if self._value != _None:
             if hasattr(self._value, "__iter__"):
                 if len(self._value) > 10:
-                    ret += " [{}...]".format(self._value[:8])
+                    ret += " [{}... (length {})]".format(self._value[:8], len(self._value))
                 else:
                     ret += " [{}]".format(self._value)
             else:
@@ -602,10 +611,12 @@ class DataClass(LazyClass, metaclass=DataClassMeta, globaltype=True, baseclass=T
         else:
             return None
 
-    def _new_value(self):
+    def _new_value(self, ignore_match=False):
         mro = self.__class__.__mro__
-        ret = self.new_value()
-        current_type = type(self)
+        if ignore_match or self._match is _None:
+            ret = self.new_value()
+        else:
+            ret = self._match
 
         for i,cls in enumerate((type(self),*mro)):
             if hasattr(cls,"do_evaluate") and cls.do_evaluate:
@@ -613,12 +624,12 @@ class DataClass(LazyClass, metaclass=DataClassMeta, globaltype=True, baseclass=T
                     mangle_result = DataClass.mangle_once(self, cls)
                     if mangle_result is not None:
                         ret = mangle_result
-                if current_type is None:
-                    current_type = cls
-                if "typecast_to_super" in current_type.__dict__:
-                    typecast_func = current_type.__dict__["typecast_to_super"]
-                    typecast_func(self)
-                    current_type = None
+                        # this is hacky but necessary for the typecast_to_super() call below.
+                        self._value = ret
+                        self.solidified["value"] = True
+            if "typecast_to_super" in cls.__dict__ and not cls.__name__=="DataClass":
+                typecast_func = cls.__dict__["typecast_to_super"]
+                typecast_func(self)
 
         return ret
 

@@ -145,7 +145,7 @@ class IntegerAbstract(Number, baseclass=True):
         if self._match is not _None:
             lower = upper = self._match
         if strict:
-            if match_int >= self.lower and match_int <= self.upper:
+            if match_int >= lower and match_int <= upper:
                 return (match_int,self.bitnum)
         else:
             #self.lower = self.upper = match_int
@@ -230,6 +230,7 @@ class Bytes(DataClass, baseclass=True, evaluate=True):
 
     mangled_bytearray = InstanceVariable(typing=[bytearray])
 
+    # for parsing, use matched value if any
     def do_match(self,dataobj, strict=True):
         if dataobj.bitlength()//8 < len(self.b):
             return None
@@ -239,7 +240,7 @@ class Bytes(DataClass, baseclass=True, evaluate=True):
             if match_bytes == bytes(self.b):
                 return (match_bytes,match.bitlength())
         else:
-            self.b = match_bytes
+            #self.b = match_bytes
             return (match_bytes, match.bitlength())
         return None
 
@@ -251,9 +252,10 @@ class Bytes(DataClass, baseclass=True, evaluate=True):
     def is_numeric(self):
         return False
 
+    # for generation, use matched value if any
     def new_value(self):
-        if self.BYTES_STRICTNESS == 1.0:
-            return self.b
+        if self.solidified["value"]:
+            pass
         return self.b
 
     @MangleHandler("BYTES_OPERATIONS")
@@ -261,8 +263,21 @@ class Bytes(DataClass, baseclass=True, evaluate=True):
         b = bytearray(self.b)
         for index in ModificationIndices(len(b),self.BYTES_STRICTNESS):
             b[index] = np.random.randint(0,256)
-        self.b = bytes(b)
-        return self.b
+        # import traceback
+        # if not hasattr(self, "num_calls"):
+        #     self.num_calls = 1
+        #     print("111111111111111111111111")
+        #     # print(traceback.print_stack())
+        #     # print("111111111111111111111111")
+        # else:
+        #     self.num_calls = 1
+        #     print("222222222222222222222222")
+        # #     print(traceback.print_stack())
+        # #     print("222222222222222222222222")
+        # # print(f"in Bytes.modify_randomly, modifying self.b from {self.b} to {bytes(b)}")
+
+        #self.b = bytes(b)
+        return bytes(b)
 
 class String(Bytes, inherit_parameters=False, evaluate=True):
 
@@ -627,7 +642,7 @@ class UrlEncodedString(_EscapedString, evaluate=True):
 #             self.randomstr = self.randomstr + self._give_n_random_chars(grow_amount)
 #             return self.randomstr.encode(self.STRING_OUTPUT_ENCODING)
 
-class _RandomBytes(Bytes, inherit_parameters=False):
+class _RandomBytes(Bytes, inherit_parameters=False, evaluate=True):
 
     num_bytes = Parameter(
         typing=[int,STARtype,PLUStype,QMARKtype]
@@ -659,7 +674,7 @@ class _RandomBytes(Bytes, inherit_parameters=False):
         return ret
 
     def typecast_to_super(self):
-        self.b = self.randombts
+        self.b = self._value
 
     def new_value(self):
         out = self._give_n_random_bytes(self.num_bytes)
@@ -676,17 +691,17 @@ class _RandomBytes(Bytes, inherit_parameters=False):
             b = {i:self.randombts[i] for i in range(len(self.randombts))}
             for i in remove_indices:
                 del b[i]
-            self.randomstr = b"".join([b[k] for k in sorted(b.keys())])
+            self.randombts = b"".join([bytes([b[k]]) for k in sorted(b.keys())])
             return self.randombts
         else: # grow the random string potentially up to RANDOMBYTES_MAXLENGTH_MULTIPLIER*num_chars length
             grow_amount = ModificationCount(
-                (self.RANDOMBYTES_MAXLENGTH_MULTIPLIER-1)*self.num_BYTES,
+                (self.RANDOMBYTES_MAXLENGTH_MULTIPLIER-1)*self.num_bytes,
                 self.RANDOMBYTES_LENGTH_STRICTNESS
             )
             self.randombts = self.randombts + self._give_n_random_bytes(grow_amount)
             return self.randombts
 
-class RandomBytes(_RandomBytes, evaluate=True):
+class RandomBytes(_RandomBytes):
     pass
 
 # class RandomAscii(_RandomString, evaluate=True):
